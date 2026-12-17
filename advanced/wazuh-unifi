@@ -1,0 +1,108 @@
+{
+  "description": "Wazuh UniFi (Ubiquiti CEF) pipeline - updated by thejaykobe https://github.com/thejaykobe/wazuh-ecs-standardization",
+  "processors": [
+    {
+      "kv": {
+        "field": "data.unifi.extension",
+        "target_field": "unifi_kv",
+        "field_split": " (?=[A-Za-z0-9_]+=)",
+        "value_split": "=",
+        "trim_value": "\"",
+        "ignore_missing": true,
+        "ignore_failure": true
+      }
+    },
+
+    { "set": { "field": "event.module", "value": "unifi" } },
+    { "set": { "field": "event.provider", "value": "{{data.cef.product}}", "ignore_empty_value": true } },
+    {
+      "script": {
+        "lang": "painless",
+        "ignore_failure": true,
+        "source": "def p = ctx.data?.cef?.product; if (p != null) { ctx.event.dataset = 'unifi.' + p.toLowerCase().replace('unifi ', '').replace(' ', '_'); }"
+      }
+    },
+
+    { "rename": { "field": "data.cef.vendor", "target_field": "observer.vendor", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "data.cef.product", "target_field": "observer.product", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "data.cef.version", "target_field": "observer.version", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "data.cef.signature_id", "target_field": "event.code", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "data.cef.name", "target_field": "event.action", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "data.cef.severity", "target_field": "event.severity", "ignore_missing": true, "ignore_failure": true } },
+    { "convert": { "field": "event.severity", "type": "long", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "data.unifi.msg", "target_field": "event.reason", "ignore_missing": true, "ignore_failure": true } },
+
+    { "rename": { "field": "unifi_kv.UNIFIhost", "target_field": "observer.hostname", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFIdeviceName", "target_field": "observer.name", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFIdeviceModel", "target_field": "device.model.identifier", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFIdeviceVersion", "target_field": "observer.os.version", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFIdeviceIp", "target_field": "observer.ip", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFIdeviceMac", "target_field": "observer.mac", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.eventId", "target_field": "event.id", "ignore_missing": true, "ignore_failure": true } },
+
+    { "rename": { "field": "unifi_kv.src", "target_field": "source.ip", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.spt", "target_field": "source.port", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.smac", "target_field": "source.mac", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.dst", "target_field": "destination.ip", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.dpt", "target_field": "destination.port", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.dmac", "target_field": "destination.mac", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.proto", "target_field": "network.transport", "ignore_missing": true, "ignore_failure": true } },
+    { "lowercase": { "field": "network.transport", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.in", "target_field": "observer.ingress.interface.name", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.out", "target_field": "observer.egress.interface.name", "ignore_missing": true, "ignore_failure": true } },
+
+    { "rename": { "field": "unifi_kv.UNIFIclientIp", "target_field": "client.ip", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFIclientMac", "target_field": "client.mac", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFIclientHostname", "target_field": "client.domain", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFIadmin", "target_field": "user.name", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFInetworkName", "target_field": "network.name", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFIwifiName", "target_field": "network.name", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFInetworkVlan", "target_field": "network.vlan.id", "ignore_missing": true, "ignore_failure": true } },
+
+    {
+      "script": {
+        "description": "ECS MACs are upper case with '-' separators",
+        "lang": "painless",
+        "ignore_failure": true,
+        "source": "for (def path : [['observer','mac'], ['source','mac'], ['destination','mac'], ['client','mac']]) { def o = ctx[path[0]]; if (o != null && o[path[1]] instanceof String) { o[path[1]] = o[path[1]].toUpperCase().replace(':', '-'); } }"
+      }
+    },
+
+    {
+      "date": {
+        "if": "ctx.unifi_kv?.UNIFIutcTime != null",
+        "field": "unifi_kv.UNIFIutcTime",
+        "target_field": "@timestamp",
+        "formats": ["ISO8601"],
+        "ignore_failure": true
+      }
+    },
+    {
+      "date": {
+        "if": "ctx.unifi_kv?.UNIFIutcTime == null && ctx.unifi_kv?.timestamp != null",
+        "field": "unifi_kv.timestamp",
+        "target_field": "@timestamp",
+        "formats": ["UNIX_MS"],
+        "ignore_failure": true
+      }
+    },
+
+    {
+      "script": {
+        "description": "ECS categorization (event.kind / category / type / outcome)",
+        "lang": "painless",
+        "ignore_failure": true,
+        "source": "String prod = ctx.observer?.product == null ? '' : ctx.observer.product; String name = ctx.event?.action == null ? '' : ctx.event.action.toLowerCase(); String cat = ''; if (ctx.data?.unifi?.category != null) { cat += ctx.data.unifi.category.toLowerCase(); } if (ctx.data?.unifi?.subcategory != null) { cat += ' ' + ctx.data.unifi.subcategory.toLowerCase(); } List c = new ArrayList(); List t = new ArrayList(); String kind = 'event'; if (cat =~ /threat|ips|ids|intrusion|honeypot|security_detection/ || name =~ /threat|intrusion|honeypot|malware|exploit/) { kind = 'alert'; c.add('intrusion_detection'); c.add('network'); t.add('denied'); } else if (cat.contains('firewall') || name.contains('firewall')) { c.add('network'); t.add('connection'); if (name =~ /block|drop|reject|deny/) { t.add('denied'); ctx.event.outcome = 'failure'; } else { t.add('allowed'); ctx.event.outcome = 'success'; } } else if (name =~ /log ?in|sign ?in|logged/) { c.add('authentication'); t.add('start'); ctx.event.outcome = (name =~ /fail|invalid|denied/) ? 'failure' : 'success'; } else if (name.startsWith('admin ') || cat =~ /admin|audit/) { c.add('configuration'); c.add('iam'); t.add(name =~ /remov|delet/ ? 'deletion' : (name =~ /creat|add/ ? 'creation' : 'change')); } else if (cat.contains('vpn')) { c.add('network'); c.add('session'); t.add(name.contains('disconnect') ? 'end' : 'start'); } else if (cat.contains('client')) { c.add('network'); t.add(name.contains('disconnect') ? 'end' : 'connection'); } else if (prod == 'UniFi Protect') { c.add('host'); t.add('info'); } else { c.add('host'); t.add('info'); } ctx.event.kind = kind; ctx.event.category = c; ctx.event.type = t;"
+      }
+    },
+
+    { "rename": { "field": "data.unifi.category", "target_field": "unifi.category", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "data.unifi.subcategory", "target_field": "unifi.subcategory", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "data.unifi.event_type", "target_field": "unifi.event_type", "ignore_missing": true, "ignore_failure": true } },
+
+    { "remove": { "field": ["unifi_kv.UNIFIcategory", "unifi_kv.UNIFIsubCategory", "unifi_kv.eventType", "unifi_kv.msg", "unifi_kv.UNIFIutcTime", "unifi_kv.timestamp", "unifi_kv.severity", "unifi_kv.category"], "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv", "target_field": "unifi.cef", "ignore_missing": true, "ignore_failure": true } },
+
+    { "remove": { "field": ["data.cef", "data.unifi", "data.srcip", "data.dstip", "data.srcport", "data.dstport", "data.protocol"], "ignore_missing": true, "ignore_failure": true } }
+  ]
+}

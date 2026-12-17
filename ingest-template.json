@@ -257,7 +257,7 @@
         "rename": {
             "if": "ctx.decoder.name == 'windows_eventchannel'",
             "field": "data.win.system.processID",
-            "target_field": "observer.process.pid",
+            "target_field": "winlog.process.pid",
             "ignore_failure": true,
             "ignore_missing": true
         }
@@ -320,7 +320,7 @@
         "rename": {
             "if": "ctx.decoder.name == 'windows_eventchannel'",
             "field": "data.win.eventdata.binary",
-            "target_field": "process.binary",
+            "target_field": "process.executable",
             "ignore_failure": true,
             "ignore_missing": true
         }
@@ -361,15 +361,7 @@
             "ignore_missing": true
         }
     },
-    {
-        "rename": {
-            "if": "ctx.decoder.name == 'windows_eventchannel'",
-            "field": "data.win.eventdata.utcTime",
-            "target_field": "event.time",
-            "ignore_failure": true,
-            "ignore_missing": true
-        }
-    },
+    { "date": { "if": "ctx.decoder.name == 'windows_eventchannel'", "field": "data.win.eventdata.utcTime", "target_field": "@timestamp", "formats": ["yyyy-MM-dd HH:mm:ss.SSS", "ISO8601"], "timezone": "UTC", "ignore_failure": true } },
     {
         "rename": {
             "if": "ctx.decoder.name == 'windows_eventchannel'",
@@ -388,15 +380,16 @@
             "ignore_missing": true
         }
     },
-    {
-        "rename": {
-            "if": "ctx.decoder.name == 'windows_eventchannel'",
-            "field": "data.win.eventdata.hashes",
-            "target_field": "event.hashes",
-            "ignore_failure": true,
-            "ignore_missing": true
-        }
-    },
+    { "kv": { "if": "ctx.decoder.name == 'windows_eventchannel'", "field": "data.win.eventdata.hashes", "target_field": "_hashes", "field_split": ",", "value_split": "=", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "if": "ctx.decoder.name == 'windows_eventchannel'", "field": "_hashes.MD5", "target_field": "process.hash.md5", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "if": "ctx.decoder.name == 'windows_eventchannel'", "field": "_hashes.SHA1", "target_field": "process.hash.sha1", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "if": "ctx.decoder.name == 'windows_eventchannel'", "field": "_hashes.SHA256", "target_field": "process.hash.sha256", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "if": "ctx.decoder.name == 'windows_eventchannel'", "field": "_hashes.IMPHASH", "target_field": "process.pe.imphash", "ignore_missing": true, "ignore_failure": true } },
+    { "lowercase": { "if": "ctx.decoder.name == 'windows_eventchannel'", "field": "process.hash.md5", "ignore_missing": true, "ignore_failure": true } },
+    { "lowercase": { "if": "ctx.decoder.name == 'windows_eventchannel'", "field": "process.hash.sha1", "ignore_missing": true, "ignore_failure": true } },
+    { "lowercase": { "if": "ctx.decoder.name == 'windows_eventchannel'", "field": "process.hash.sha256", "ignore_missing": true, "ignore_failure": true } },
+    { "lowercase": { "if": "ctx.decoder.name == 'windows_eventchannel'", "field": "process.pe.imphash", "ignore_missing": true, "ignore_failure": true } },
+    { "remove": { "if": "ctx.decoder.name == 'windows_eventchannel'", "field": "_hashes", "ignore_missing": true, "ignore_failure": true } },
     {
         "rename": {
             "if": "ctx.decoder.name == 'windows_eventchannel'",
@@ -677,7 +670,7 @@
         "grok": {
             "if": "ctx.predecoder.program_name == 'snoopy'",
             "field": "full_log",
-            "patterns": ["(?=^.*?: %{DATA:event.created} %{DATA:destination.hostname} snoopy: uid=%{DATA:source.user.id} pid=%{DATA:process.pid} currentdir=%{DATA:file.path} suser=%{DATA:source.user.name} duser=%{DATA:destination.user.name} domain=%{DATA:destination.domain} ppid=%{DATA:process.parent.pid} cmdline=%{DATA:process.command_line}$)?"],
+            "patterns": ["(?=^.*?: %{DATA:event.created} %{DATA:host.hostname} snoopy: uid=%{DATA:source.user.id} pid=%{DATA:process.pid} currentdir=%{DATA:file.path} suser=%{DATA:source.user.name} duser=%{DATA:destination.user.name} domain=%{DATA:destination.domain} ppid=%{DATA:process.parent.pid} cmdline=%{DATA:process.command_line}$)?"],
             "ignore_missing": true,
             "ignore_failure": true
         }

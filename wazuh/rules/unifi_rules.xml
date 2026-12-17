@@ -1,0 +1,239 @@
+<!--
+  UniFi (Ubiquiti) CEF rules
+  https://github.com/thejaykobe/wazuh-ecs-standardization
+
+  Install: /var/ossec/etc/rules/unifi_rules.xml
+  Rule ID range: 110000 - 110199
+
+  Every UniFi event triggers at least level 3, so it shows up in wazuh-alerts-*.
+  Lower the base rule later if you only want the interesting ones in alerts.
+-->
+
+<group name="unifi,">
+
+  <!-- Base: any UniFi CEF event -->
+  <rule id="110000" level="3">
+    <decoded_as>unifi-cef</decoded_as>
+    <description>UniFi $(cef.product): $(cef.name)</description>
+  </rule>
+
+
+  <!-- ===================== UniFi OS ===================== -->
+</group>
+
+<group name="unifi,unifi_os,">
+
+    <rule id="110013" level="8">
+      <if_sid>110000</if_sid>
+      <field name="cef.product">^UniFi OS$</field>
+      <field name="cef.name" type="pcre2">(?i)(fail|invalid|denied)</field>
+      <description>UniFi OS failure: $(cef.name) - $(unifi.msg)</description>
+      <group>authentication_failed,pci_dss_10.2.4,pci_dss_10.2.5,</group>
+      <mitre><id>T1110</id></mitre>
+    </rule>
+
+    <rule id="110014" level="10" frequency="5" timeframe="120">
+      <if_matched_sid>110013</if_matched_sid>
+      <same_field>srcip</same_field>
+      <description>UniFi OS: repeated failures from $(srcip)</description>
+      <group>authentication_failures,pci_dss_10.2.4,pci_dss_11.4,</group>
+      <mitre><id>T1110</id></mitre>
+    </rule>
+
+    <rule id="110012" level="5">
+      <if_sid>110000</if_sid>
+      <field name="cef.product">^UniFi OS$</field>
+      <field name="cef.name" type="pcre2">(?i)(log ?in|sign ?in|logged)</field>
+      <description>UniFi OS login: $(cef.name)</description>
+      <group>authentication_success,pci_dss_10.2.5,</group>
+    </rule>
+
+    <rule id="110010" level="5">
+      <if_sid>110000</if_sid>
+      <field name="cef.product">^UniFi OS$</field>
+      <field name="cef.name" type="pcre2">(?i)^admin </field>
+      <description>UniFi OS admin activity: $(cef.name) - $(unifi.msg)</description>
+      <group>pci_dss_10.2.2,pci_dss_10.2.7,gdpr_IV_32.2,nist_800_53_AU.14,</group>
+    </rule>
+
+    <rule id="110011" level="7">
+      <if_sid>110010</if_sid>
+      <field name="unifi.msg" type="pcre2">(?i)api key</field>
+      <description>UniFi OS API key change: $(unifi.msg)</description>
+      <mitre><id>T1098</id></mitre>
+    </rule>
+
+  <!-- ===================== UniFi Network ===================== -->
+</group>
+
+<group name="unifi,unifi_network,">
+
+    <rule id="110040" level="3">
+      <if_sid>110000</if_sid>
+      <field name="cef.product">^UniFi Network$</field>
+      <description>UniFi Network: $(cef.name)</description>
+    </rule>
+
+    <rule id="110041" level="4">
+      <if_sid>110040</if_sid>
+      <field name="unifi.category" type="pcre2">(?i)firewall</field>
+      <description>UniFi firewall: $(cef.name) $(srcip) -> $(dstip):$(dstport)</description>
+      <group>firewall,</group>
+    </rule>
+
+    <rule id="110044" level="4">
+      <if_sid>110040</if_sid>
+      <field name="unifi.subcategory" type="pcre2">(?i)firewall</field>
+      <description>UniFi firewall: $(cef.name) $(srcip) -> $(dstip):$(dstport)</description>
+      <group>firewall,</group>
+    </rule>
+
+    <rule id="110042" level="5">
+      <if_sid>110041,110044</if_sid>
+      <field name="cef.name" type="pcre2">(?i)(block|drop|reject|deny)</field>
+      <description>UniFi firewall blocked: $(srcip) -> $(dstip):$(dstport)</description>
+      <group>firewall_drop,pci_dss_1.4,</group>
+    </rule>
+
+    <rule id="110043" level="10" frequency="20" timeframe="60">
+      <if_matched_sid>110042</if_matched_sid>
+      <same_field>srcip</same_field>
+      <different_field>dstport</different_field>
+      <description>UniFi firewall: possible port scan from $(srcip)</description>
+      <group>recon,pci_dss_11.4,</group>
+      <mitre><id>T1046</id></mitre>
+    </rule>
+
+    <rule id="110050" level="10">
+      <if_sid>110040</if_sid>
+      <field name="unifi.category" type="pcre2">(?i)(threat|\bips\b|\bids\b|intrusion|honeypot|security_detection)</field>
+      <description>UniFi security detection: $(cef.name) - $(unifi.msg)</description>
+      <group>ids,pci_dss_11.4,</group>
+    </rule>
+
+    <rule id="110051" level="10">
+      <if_sid>110040</if_sid>
+      <field name="cef.name" type="pcre2">(?i)(threat|intrusion|honeypot|malware|exploit)</field>
+      <description>UniFi security detection: $(cef.name) - $(unifi.msg)</description>
+      <group>ids,pci_dss_11.4,</group>
+    </rule>
+
+    <rule id="110060" level="3">
+      <if_sid>110040</if_sid>
+      <field name="unifi.category" type="pcre2">(?i)client</field>
+      <description>UniFi client event: $(cef.name) - $(unifi.msg)</description>
+    </rule>
+
+    <rule id="110061" level="5">
+      <if_sid>110060</if_sid>
+      <field name="cef.name" type="pcre2">(?i)new .*client</field>
+      <description>UniFi new client on network: $(unifi.msg)</description>
+    </rule>
+
+    <rule id="110070" level="4">
+      <if_sid>110040</if_sid>
+      <field name="unifi.category" type="pcre2">(?i)device</field>
+      <description>UniFi device event: $(cef.name) - $(unifi.msg)</description>
+    </rule>
+
+    <rule id="110071" level="8">
+      <if_sid>110070</if_sid>
+      <field name="cef.name" type="pcre2">(?i)(offline|unreachable|disconnected|failed|loop|storm)</field>
+      <description>UniFi device problem: $(cef.name) - $(unifi.msg)</description>
+    </rule>
+
+    <rule id="110080" level="4">
+      <if_sid>110040</if_sid>
+      <field name="unifi.category" type="pcre2">(?i)vpn</field>
+      <description>UniFi VPN: $(cef.name) - $(unifi.msg)</description>
+    </rule>
+
+    <rule id="110090" level="5">
+      <if_sid>110040</if_sid>
+      <field name="unifi.category" type="pcre2">(?i)(admin|audit)</field>
+      <description>UniFi Network admin/config change: $(cef.name) - $(unifi.msg)</description>
+      <group>pci_dss_10.2.7,nist_800_53_AU.14,</group>
+    </rule>
+
+  <!-- ===================== UniFi Protect ===================== -->
+</group>
+
+<group name="unifi,unifi_protect,">
+
+    <rule id="110120" level="3">
+      <if_sid>110000</if_sid>
+      <field name="cef.product">^UniFi Protect$</field>
+      <description>UniFi Protect: $(cef.name) - $(unifi.msg)</description>
+    </rule>
+
+    <rule id="110121" level="3">
+      <if_sid>110120</if_sid>
+      <field name="cef.name">^motion$</field>
+      <description>UniFi Protect motion: $(unifi.msg)</description>
+    </rule>
+
+    <rule id="110122" level="5">
+      <if_sid>110120</if_sid>
+      <field name="cef.name" type="pcre2">(?i)(person|vehicle|animal|package|face|licensePlate|smart)</field>
+      <description>UniFi Protect smart detection ($(cef.name)): $(unifi.msg)</description>
+    </rule>
+
+    <rule id="110123" level="7">
+      <if_sid>110120</if_sid>
+      <field name="cef.name" type="pcre2">(?i)(offline|disconnect|tamper|ring)</field>
+      <description>UniFi Protect camera event ($(cef.name)): $(unifi.msg)</description>
+    </rule>
+
+</group>
+
+<!-- ===================== UniFi gateway firewall (iptables LOG) =====================
+  Allowed traffic is level 0: it is kept in wazuh-archives-* (everything) but not in wazuh-alerts-*.
+  Drops/rejects are level 4+ and go to alerts. -->
+<group name="unifi,unifi_firewall,firewall,">
+
+  <rule id="110140" level="0">
+    <decoded_as>unifi-fw</decoded_as>
+    <description>UniFi firewall: $(unifi.fw.src_zone) -> $(unifi.fw.dst_zone) $(unifi.fw.action) $(srcip) -> $(dstip):$(dstport)</description>
+  </rule>
+
+  <rule id="110141" level="0">
+    <if_sid>110140</if_sid>
+    <field name="unifi.fw.action">^A$</field>
+    <description>UniFi firewall allowed ($(unifi.fw.policy)): $(srcip) -> $(dstip):$(dstport)/$(protocol)</description>
+  </rule>
+
+  <rule id="110142" level="4">
+    <if_sid>110140</if_sid>
+    <field name="unifi.fw.action" type="pcre2">^[DR]$</field>
+    <description>UniFi firewall blocked ($(unifi.fw.policy)): $(srcip) -> $(dstip):$(dstport)/$(protocol)</description>
+    <group>firewall_drop,pci_dss_1.4,</group>
+  </rule>
+
+  <rule id="110143" level="5">
+    <if_sid>110142</if_sid>
+    <field name="unifi.fw.src_zone">^WAN$</field>
+    <description>UniFi firewall blocked inbound from internet: $(srcip) -> $(dstip):$(dstport)/$(protocol)</description>
+  </rule>
+
+  <rule id="110144" level="6">
+    <if_sid>110142</if_sid>
+    <field name="unifi.fw.src_zone" negate="yes">^WAN$</field>
+    <description>UniFi firewall blocked internal traffic ($(unifi.fw.src_zone) -> $(unifi.fw.dst_zone)): $(srcip) -> $(dstip):$(dstport)/$(protocol)</description>
+  </rule>
+
+  <rule id="110145" level="10" frequency="20" timeframe="60">
+    <if_matched_sid>110142</if_matched_sid>
+    <same_srcip />
+    <different_dstport />
+    <description>UniFi firewall: possible port scan from $(srcip) (20+ blocked ports in 60s)</description>
+    <group>recon,pci_dss_11.4,</group>
+    <mitre><id>T1046</id></mitre>
+  </rule>
+
+  <rule id="110146" level="10" frequency="20" timeframe="60">
+    <if_matched_sid>110144</if_matched_sid>
+    <same_srcip />
+    <description>UniFi firewall: internal host $(srcip) repeatedly blocked ($(unifi.fw.src_zone) -> $(unifi.fw.dst_zone))</description>
+    <mitre><id>T1046</id></mitre>
+  </rule>
+</group>

@@ -1,0 +1,158 @@
+<!--
+  UniFi (Ubiquiti) CEF decoders
+  https://github.com/thejaykobe/wazuh-ecs-standardization
+
+  Covers CEF syslog sent by UniFi OS consoles (UDM / UDM-Pro / UDM-SE / UCG ...):
+    - UniFi OS      (admin activity, console events)
+    - UniFi Network (firewall, clients, devices, security detections, VPN ...)
+    - UniFi Protect (motion / smart detections, camera events)
+
+  Example (after the syslog pre-decoder strips "Dec 17 14:29:31 host CEF:"):
+    0|Ubiquiti|UniFi Protect|7.4.114|2159|motion|3|UNIFIcategory=detection eventId=... msg="G4 Bullet has recorded motion."
+
+  Install: /var/ossec/etc/decoders/unifi_decoders.xml
+
+  Decoders only pull out the fields Wazuh rules need. The full CEF extension is kept in
+  unifi.extension, and the wazuh-unifi ingest pipeline maps every key to ECS.
+-->
+
+<decoder name="unifi-cef">
+  <program_name>^CEF$</program_name>
+  <prematch type="pcre2">^\d+\|Ubiquiti\|</prematch>
+</decoder>
+
+<!-- CEF header: Version|Device Vendor|Device Product|Device Version|Signature ID|Name|Severity|Extension -->
+<decoder name="unifi-cef-fields">
+  <parent>unifi-cef</parent>
+  <regex type="pcre2">^\d+\|(Ubiquiti)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|(\d+)\|(.*)$</regex>
+  <order>cef.vendor,cef.product,cef.version,cef.signature_id,cef.name,cef.severity,unifi.extension</order>
+</decoder>
+
+<!--
+  Siblings: each pulls one optional key out of the extension so rules can match on it.
+  A value runs up to the next " key=" or the end of the line.
+-->
+<decoder name="unifi-cef-fields">
+  <parent>unifi-cef</parent>
+  <regex type="pcre2">\bUNIFIcategory=(.+?)(?= [A-Za-z0-9_]+=|$)</regex>
+  <order>unifi.category</order>
+</decoder>
+
+<decoder name="unifi-cef-fields">
+  <parent>unifi-cef</parent>
+  <regex type="pcre2">\bUNIFIsubCategory=(.+?)(?= [A-Za-z0-9_]+=|$)</regex>
+  <order>unifi.subcategory</order>
+</decoder>
+
+<decoder name="unifi-cef-fields">
+  <parent>unifi-cef</parent>
+  <regex type="pcre2">\beventType=(.+?)(?= [A-Za-z0-9_]+=|$)</regex>
+  <order>unifi.event_type</order>
+</decoder>
+
+<decoder name="unifi-cef-fields">
+  <parent>unifi-cef</parent>
+  <regex type="pcre2">\bUNIFIhost=(.+?)(?= [A-Za-z0-9_]+=|$)</regex>
+  <order>unifi.host</order>
+</decoder>
+
+<decoder name="unifi-cef-fields">
+  <parent>unifi-cef</parent>
+  <regex type="pcre2">\bUNIFIadmin=(.+?)(?= [A-Za-z0-9_]+=|$)</regex>
+  <order>unifi.admin</order>
+</decoder>
+
+<decoder name="unifi-cef-fields">
+  <parent>unifi-cef</parent>
+  <regex type="pcre2">\bsrc=(\S+)</regex>
+  <order>srcip</order>
+</decoder>
+
+<decoder name="unifi-cef-fields">
+  <parent>unifi-cef</parent>
+  <regex type="pcre2">\bdst=(\S+)</regex>
+  <order>dstip</order>
+</decoder>
+
+<decoder name="unifi-cef-fields">
+  <parent>unifi-cef</parent>
+  <regex type="pcre2">\bspt=(\d+)</regex>
+  <order>srcport</order>
+</decoder>
+
+<decoder name="unifi-cef-fields">
+  <parent>unifi-cef</parent>
+  <regex type="pcre2">\bdpt=(\d+)</regex>
+  <order>dstport</order>
+</decoder>
+
+<decoder name="unifi-cef-fields">
+  <parent>unifi-cef</parent>
+  <regex type="pcre2">\bproto=(\S+)</regex>
+  <order>protocol</order>
+</decoder>
+
+<decoder name="unifi-cef-fields">
+  <parent>unifi-cef</parent>
+  <regex type="pcre2">\bmsg="?(.+?)"?(?= [A-Za-z0-9_]+=|$)</regex>
+  <order>unifi.msg</order>
+</decoder>
+
+<!--
+  UniFi gateway firewall (iptables LOG) lines. These are NOT CEF, e.g.
+    Dec 17 14:49:18 udm-gw udm-gw [LAN_LOCAL-A-2147483647] DESCR="[LAN_LOCAL]Allow All Traffic" IN=br0 OUT=
+      MAC=aa:bb:..:08:00 SRC=10.0.10.50 DST=10.0.10.1 LEN=60 ... PROTO=TCP SPT=60806 DPT=8080 ...
+  The hostname is repeated, so Wazuh's syslog pre-decoder doesn't set program_name: match the whole line.
+  Prefix: [<SRC_ZONE>_<DST_ZONE>-<A|D|R>-<policy index>]  A=allow D=drop R=reject; 2147483647 = built-in policy
+-->
+<decoder name="unifi-fw">
+  <prematch type="pcre2">\[[A-Za-z0-9]+_[A-Za-z0-9]+-[ADR]-\d+\] DESCR=</prematch>
+</decoder>
+
+<decoder name="unifi-fw-fields">
+  <parent>unifi-fw</parent>
+  <regex type="pcre2">\[([A-Za-z0-9]+)_([A-Za-z0-9]+)-([ADR])-(\d+)\] DESCR="([^"]*)"</regex>
+  <order>unifi.fw.src_zone,unifi.fw.dst_zone,unifi.fw.action,unifi.fw.policy_index,unifi.fw.policy</order>
+</decoder>
+
+<decoder name="unifi-fw-fields">
+  <parent>unifi-fw</parent>
+  <regex type="pcre2">\bIN=(\S*) OUT=(\S*)</regex>
+  <order>unifi.fw.in,unifi.fw.out</order>
+</decoder>
+
+<decoder name="unifi-fw-fields">
+  <parent>unifi-fw</parent>
+  <regex type="pcre2">\bMAC=([0-9a-fA-F:]+)</regex>
+  <order>unifi.fw.mac</order>
+</decoder>
+
+<decoder name="unifi-fw-fields">
+  <parent>unifi-fw</parent>
+  <regex type="pcre2">\bSRC=(\S+) DST=(\S+) LEN=(\d+)</regex>
+  <order>srcip,dstip,unifi.fw.len</order>
+</decoder>
+
+<decoder name="unifi-fw-fields">
+  <parent>unifi-fw</parent>
+  <regex type="pcre2">\bTTL=(\d+)</regex>
+  <order>unifi.fw.ttl</order>
+</decoder>
+
+<decoder name="unifi-fw-fields">
+  <parent>unifi-fw</parent>
+  <regex type="pcre2">\bPROTO=(\S+)</regex>
+  <order>protocol</order>
+</decoder>
+
+<decoder name="unifi-fw-fields">
+  <parent>unifi-fw</parent>
+  <regex type="pcre2">\bSPT=(\d+) DPT=(\d+)</regex>
+  <order>srcport,dstport</order>
+</decoder>
+
+<decoder name="unifi-fw-fields">
+  <parent>unifi-fw</parent>
+  <regex type="pcre2">\bWINDOW=\d+ (?:RES=\S+ )?((?:[A-Z]{3} )*[A-Z]{3}) URGP=</regex>
+  <order>unifi.fw.tcp_flags</order>
+</decoder>
