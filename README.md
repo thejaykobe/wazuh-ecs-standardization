@@ -10,6 +10,9 @@ Windows:
 - Security event logs
 - Sysmon event logs
 
+Network:
+- UniFi (Ubiquiti) CEF syslog: UniFi OS, UniFi Network, UniFi Protect (decoders + rules + ECS pipeline)
+
 ### Example ###
 
 ![alt text](https://github.com/thejaykobe/wazuh-ecs-standardization/blob/main/Example-sysmon-event%20id%201.png?raw=true)
@@ -70,6 +73,103 @@ You will basically follow the steps from above, and you'll also need to add the 
 - PUT _ingest/pipeline/wazuh-windows
 - PUT _ingest/pipeline/wazuh-wazuh
 
+### Wazuh 4.14 / Wazuh indexer (OpenSearch) ###
+
+Tested on Wazuh 4.14.11 all-in-one (Wazuh indexer = OpenSearch). The pipelines only use processors the indexer has (kv, rename, date, script, geoip ...).
+
+Repo layout:
+
+- `advanced/filebeat-7.10.2-wazuh-{alerts,archives}-pipeline`: main pipelines, generated from Wazuh's stock 4.14 pipelines (`upstream/wazuh-4.14/`) by `tools/build_pipelines.py`. They route each source to its ECS sub-pipeline. Filebeat's metadata removes (event, host, tags ...) now run *before* the sub-pipelines, so the ECS `event.*`, `host.*` and `tags` those write survive.
+- `advanced/wazuh-*`: per-source ECS sub-pipelines (auditd, windows, wazuh, snoopy, unifi)
+- `ecs-template.json`: legacy index template (order 1) that layers ECS types (ip, long, date ...) for every ECS field the pipelines write on top of Wazuh's stock template. Generated, don't edit by hand.
+- `wazuh/decoders/`, `wazuh/rules/`: Wazuh manager decoders and rules (copy to `/var/ossec/etc/decoders/` and `/var/ossec/etc/rules/`)
+- `tools/ecs_fields.py`: ECS tooling, with `fields.csv` from https://github.com/elastic/ecs/blob/main/generated/csv/fields.csv as the source of truth
+
+```
+python3 tools/ecs_fields.py fetch      # refresh tools/ecs/fields.csv
+python3 tools/ecs_fields.py validate   # every field a pipeline writes must be ECS or a documented custom namespace
+python3 tools/ecs_fields.py template   # regenerate ecs-template.json
+python3 tools/build_pipelines.py       # regenerate the main pipelines from upstream/wazuh-4.14
+```
+
+Deploy (Dev Tools or curl against the indexer):
+
+```
+PUT _template/wazuh-ecs                                  <- ecs-template.json
+PUT _ingest/pipeline/wazuh-auditd | wazuh-windows | wazuh-wazuh | wazuh-snoopy | wazuh-unifi
+PUT _ingest/pipeline/filebeat-7.10.2-wazuh-alerts-pipeline
+PUT _ingest/pipeline/filebeat-7.10.2-wazuh-archives-pipeline
+```
+
+The template only applies to indices created after it's loaded (the next daily index).
+
+### Retention (ISM) ###
+
+The Wazuh indexer is OpenSearch, which uses Index State Management (ISM) instead of Elastic's ILM. `ism/` has two policies; their `ism_template` attaches them to new daily indices automatically:
+
+- `wazuh-alerts-retention`: deletes `wazuh-alerts-*` indices 30 days after creation
+- `wazuh-archives-retention`: deletes `wazuh-archives-*` indices 7 days after creation
+
+```
+PUT  _plugins/_ism/policies/wazuh-alerts-retention     <- ism/wazuh-alerts-retention.json
+PUT  _plugins/_ism/policies/wazuh-archives-retention   <- ism/wazuh-archives-retention.json
+POST _plugins/_ism/add/wazuh-alerts-*   {"policy_id": "wazuh-alerts-retention"}     # indices that already exist
+POST _plugins/_ism/add/wazuh-archives-* {"policy_id": "wazuh-archives-retention"}
+```
+
+### UniFi ###
+
+1. Wazuh manager: add a syslog listener to `ossec.conf` (allow only the console's IP):
+
+```
+<remote>
+  <connection>syslog</connection>
+  <port>514</port>
+  <protocol>udp</protocol>
+  <allowed-ips>192.168.1.1</allowed-ips>
+</remote>
+```
+
+2. Copy `wazuh/decoders/unifi_decoders.xml` and `wazuh/rules/unifi_rules.xml` (rule IDs 110000-110199) and restart the manager.
+3. UniFi: point the console's syslog/SIEM server at the Wazuh manager, port 514.
+
+ECS mapping (`advanced/wazuh-unifi`):
+
+| UniFi / CEF | ECS |
+|---|---|
+| CEF vendor / product / version | `observer.vendor` / `observer.product` / `observer.version` |
+| CEF signature id / name / severity | `event.code` / `event.action` / `event.severity` |
+| `msg` | `event.reason` |
+| `UNIFIhost` / `UNIFIdeviceName` | `observer.hostname` / `observer.name` |
+| `UNIFIdeviceIp` / `UNIFIdeviceMac` / `UNIFIdeviceVersion` | `observer.ip` / `observer.mac` / `observer.os.version` |
+| `UNIFIdeviceModel` | `device.model.identifier` |
+| `UNIFIutcTime`, Protect `timestamp` (epoch ms) | `@timestamp` |
+| `eventId` | `event.id` |
+| `src` / `spt` / `smac`, `dst` / `dpt` / `dmac` | `source.*`, `destination.*` |
+| `proto` | `network.transport` |
+| `in` / `out` | `observer.ingress.interface.name` / `observer.egress.interface.name` |
+| `UNIFIclientIp` / `UNIFIclientMac` / `UNIFIclientHostname` | `client.ip` / `client.mac` / `client.domain` |
+| `UNIFIadmin` | `user.name` |
+| `UNIFInetworkName`, `UNIFIwifiName` / `UNIFInetworkVlan` | `network.name` / `network.vlan.id` |
+| product + category + name | `event.kind`, `event.category`, `event.type`, `event.outcome`, `event.module: unifi`, `event.dataset: unifi.<product>` |
+
+Keys with no ECS equivalent are kept under the custom `unifi.cef.*` namespace.
+
+Firewall (iptables LOG) lines, `advanced/wazuh-unifi-firewall`:
+
+| UniFi | ECS |
+|---|---|
+| `DESCR` (firewall policy name) | `rule.description` (replaces the Wazuh rule description for these events) |
+| `[SRC_ZONE_DST_ZONE-...]` | `observer.ingress.zone` / `observer.egress.zone` |
+| `IN` / `OUT` | `observer.ingress.interface.name` / `observer.egress.interface.name` |
+| `SRC` / `SPT`, `DST` / `DPT` | `source.ip` / `source.port`, `destination.ip` / `destination.port` |
+| `MAC` (dst 6 bytes + src 6 bytes + ethertype) | `destination.mac`, `source.mac` |
+| `PROTO` | `network.transport` |
+| action A / D / R | `event.action` allow / drop / reject, `event.type`, `event.outcome` |
+| zones (WAN or not) | `network.direction` inbound / outbound / internal / external |
+
+`LEN`, `TTL`, TCP flags and the policy index stay under `unifi.firewall.*`. `unifi.category`, `unifi.subcategory` and `unifi.event_type` are kept as-is.
+
 ### To Do ###
 
 Continue to refine exsisting fields
@@ -82,3 +182,10 @@ Auditd:
 
 Sysmon:
 - Added a source or destination machine accounts value in the tags field
+
+ECS corrections:
+- snoopy: `destination.hostname` (not ECS) -> `host.hostname`
+- windows: `process.binary` (not ECS) -> `process.executable`
+- windows: `event.time` (not ECS) -> `@timestamp` (Sysmon UtcTime)
+- windows: `event.hashes` (not ECS) -> split into `process.hash.md5/sha1/sha256` and `process.pe.imphash`
+- windows: `observer.process.pid` (not ECS) -> `winlog.process.pid` (Elastic's own Windows integration namespace)

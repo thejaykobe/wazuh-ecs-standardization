@@ -1,0 +1,19 @@
+{
+  "policy": {
+    "description": "Delete wazuh-alerts-* indices 30d after creation - https://github.com/thejaykobe/wazuh-ecs-standardization",
+    "default_state": "hot",
+    "states": [
+      {
+        "name": "hot",
+        "actions": [],
+        "transitions": [ { "state_name": "delete", "conditions": { "min_index_age": "30d" } } ]
+      },
+      {
+        "name": "delete",
+        "actions": [ { "delete": {} } ],
+        "transitions": []
+      }
+    ],
+    "ism_template": [ { "index_patterns": ["wazuh-alerts-*"], "priority": 100 } ]
+  }
+}

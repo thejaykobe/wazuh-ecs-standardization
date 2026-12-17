@@ -1,0 +1,58 @@
+{
+  "description": "Wazuh UniFi gateway firewall (iptables LOG) pipeline - updated by thejaykobe https://github.com/thejaykobe/wazuh-ecs-standardization",
+  "processors": [
+    { "set": { "field": "event.module", "value": "unifi" } },
+    { "set": { "field": "event.dataset", "value": "unifi.firewall" } },
+    { "set": { "field": "event.kind", "value": "event" } },
+    { "set": { "field": "event.category", "value": ["network"] } },
+    { "set": { "field": "observer.vendor", "value": "Ubiquiti" } },
+    { "set": { "field": "observer.product", "value": "UniFi Gateway" } },
+    { "set": { "field": "observer.type", "value": "firewall" } },
+
+    {
+      "grok": {
+        "field": "full_log",
+        "patterns": ["^%{SYSLOGTIMESTAMP} %{HOSTNAME:observer.hostname} "],
+        "ignore_missing": true,
+        "ignore_failure": true
+      }
+    },
+
+    { "rename": { "field": "data.srcip", "target_field": "source.ip", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "data.dstip", "target_field": "destination.ip", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "data.srcport", "target_field": "source.port", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "data.dstport", "target_field": "destination.port", "ignore_missing": true, "ignore_failure": true } },
+    { "convert": { "field": "source.port", "type": "long", "ignore_missing": true, "ignore_failure": true } },
+    { "convert": { "field": "destination.port", "type": "long", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "data.protocol", "target_field": "network.transport", "ignore_missing": true, "ignore_failure": true } },
+    { "lowercase": { "field": "network.transport", "ignore_missing": true, "ignore_failure": true } },
+
+    { "rename": { "field": "data.unifi.fw.in", "target_field": "observer.ingress.interface.name", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "data.unifi.fw.out", "target_field": "observer.egress.interface.name", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "data.unifi.fw.src_zone", "target_field": "observer.ingress.zone", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "data.unifi.fw.dst_zone", "target_field": "observer.egress.zone", "ignore_missing": true, "ignore_failure": true } },
+
+    {
+      "script": {
+        "description": "event.action / type / outcome, network.direction, and MAC header split into destination.mac + source.mac",
+        "lang": "painless",
+        "ignore_failure": true,
+        "source": "def fw = ctx.data?.unifi?.fw; if (fw == null) { return; } String a = fw.action == null ? '' : fw.action; if (a == 'A') { ctx.event.action = 'allow'; ctx.event.type = ['connection', 'allowed']; ctx.event.outcome = 'success'; } else if (a == 'D') { ctx.event.action = 'drop'; ctx.event.type = ['connection', 'denied']; ctx.event.outcome = 'failure'; } else if (a == 'R') { ctx.event.action = 'reject'; ctx.event.type = ['connection', 'denied']; ctx.event.outcome = 'failure'; } String iz = ctx.observer?.ingress?.zone; String ez = ctx.observer?.egress?.zone; if (ctx.network == null) { ctx.network = [:]; } if (iz == 'WAN' && ez == 'WAN') { ctx.network.direction = 'external'; } else if (iz == 'WAN') { ctx.network.direction = 'inbound'; } else if (ez == 'WAN') { ctx.network.direction = 'outbound'; } else if (iz != null) { ctx.network.direction = 'internal'; } String mac = fw.mac; if (mac != null) { String[] o = mac.splitOnToken(':'); if (o.length >= 12) { ctx.destination.mac = String.join('-', Arrays.asList(o).subList(0, 6)).toUpperCase(); ctx.source.mac = String.join('-', Arrays.asList(o).subList(6, 12)).toUpperCase(); } }"
+      }
+    },
+
+    { "rename": { "field": "data.unifi.fw", "target_field": "unifi.firewall", "ignore_missing": true, "ignore_failure": true } },
+    {
+      "script": {
+        "description": "UniFi firewall policy (DESCR) -> rule.description, replacing the Wazuh rule description",
+        "lang": "painless",
+        "ignore_failure": true,
+        "source": "def p = ctx.unifi?.firewall?.policy; if (p != null) { if (ctx.rule == null) { ctx.rule = [:]; } ctx.rule.description = p; ctx.unifi.firewall.remove('policy'); }"
+      }
+    },
+    { "remove": { "field": ["unifi.firewall.mac", "unifi.firewall.action"], "ignore_missing": true, "ignore_failure": true } },
+    { "convert": { "field": "unifi.firewall.len", "type": "long", "ignore_missing": true, "ignore_failure": true } },
+    { "convert": { "field": "unifi.firewall.ttl", "type": "long", "ignore_missing": true, "ignore_failure": true } },
+    { "remove": { "field": "data", "ignore_missing": true, "ignore_failure": true } }
+  ]
+}

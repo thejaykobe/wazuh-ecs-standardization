@@ -44,7 +44,7 @@
         {
             "rename": {
                 "field": "data.win.system.processID",
-                "target_field": "observer.process.pid",
+                "target_field": "winlog.process.pid",
                 "ignore_failure": true,
                 "ignore_missing": true
             }
@@ -100,7 +100,7 @@
         {
             "rename": {
                 "field": "data.win.eventdata.binary",
-                "target_field": "process.binary",
+                "target_field": "process.executable",
                 "ignore_failure": true,
                 "ignore_missing": true
             }
@@ -137,14 +137,7 @@
                 "ignore_missing": true
             }
         },
-        {
-            "rename": {
-                "field": "data.win.eventdata.utcTime",
-                "target_field": "event.time",
-                "ignore_failure": true,
-                "ignore_missing": true
-            }
-        },
+        { "date": { "field": "data.win.eventdata.utcTime", "target_field": "@timestamp", "formats": ["yyyy-MM-dd HH:mm:ss.SSS", "ISO8601"], "timezone": "UTC", "ignore_failure": true } },
         {
             "rename": {
                 "field": "data.win.eventdata.commandLine",
@@ -161,14 +154,16 @@
                 "ignore_missing": true
             }
         },
-        {
-            "rename": {
-                "field": "data.win.eventdata.hashes",
-                "target_field": "event.hashes",
-                "ignore_failure": true,
-                "ignore_missing": true
-            }
-        },
+        { "kv": { "field": "data.win.eventdata.hashes", "target_field": "_hashes", "field_split": ",", "value_split": "=", "ignore_missing": true, "ignore_failure": true } },
+        { "rename": { "field": "_hashes.MD5", "target_field": "process.hash.md5", "ignore_missing": true, "ignore_failure": true } },
+        { "rename": { "field": "_hashes.SHA1", "target_field": "process.hash.sha1", "ignore_missing": true, "ignore_failure": true } },
+        { "rename": { "field": "_hashes.SHA256", "target_field": "process.hash.sha256", "ignore_missing": true, "ignore_failure": true } },
+        { "rename": { "field": "_hashes.IMPHASH", "target_field": "process.pe.imphash", "ignore_missing": true, "ignore_failure": true } },
+        { "lowercase": { "field": "process.hash.md5", "ignore_missing": true, "ignore_failure": true } },
+        { "lowercase": { "field": "process.hash.sha1", "ignore_missing": true, "ignore_failure": true } },
+        { "lowercase": { "field": "process.hash.sha256", "ignore_missing": true, "ignore_failure": true } },
+        { "lowercase": { "field": "process.pe.imphash", "ignore_missing": true, "ignore_failure": true } },
+        { "remove": { "field": "_hashes", "ignore_missing": true, "ignore_failure": true } },
         {
             "rename": {
                 "field": "data.win.eventdata.originalFileName",

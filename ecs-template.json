@@ -1,0 +1,429 @@
+{
+  "order": 1,
+  "index_patterns": [
+    "wazuh-alerts-4.x-*",
+    "wazuh-archives-4.x-*"
+  ],
+  "settings": {
+    "index.mapping.total_fields.limit": 10000
+  },
+  "mappings": {
+    "_meta": {
+      "ecs_version": "9.7.0-dev",
+      "source": "https://github.com/thejaykobe/wazuh-ecs-standardization"
+    },
+    "properties": {
+      "@timestamp": {
+        "type": "date"
+      },
+      "client": {
+        "properties": {
+          "domain": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "ip": {
+            "type": "ip"
+          },
+          "mac": {
+            "type": "keyword",
+            "ignore_above": 1024
+          }
+        }
+      },
+      "destination": {
+        "properties": {
+          "domain": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "ip": {
+            "type": "ip"
+          },
+          "mac": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "port": {
+            "type": "long"
+          },
+          "user": {
+            "properties": {
+              "domain": {
+                "type": "keyword",
+                "ignore_above": 1024
+              },
+              "id": {
+                "type": "keyword",
+                "ignore_above": 1024
+              },
+              "name": {
+                "type": "keyword",
+                "ignore_above": 1024
+              }
+            }
+          }
+        }
+      },
+      "device": {
+        "properties": {
+          "model": {
+            "properties": {
+              "identifier": {
+                "type": "keyword",
+                "ignore_above": 1024
+              }
+            }
+          }
+        }
+      },
+      "dns": {
+        "properties": {
+          "question": {
+            "properties": {
+              "name": {
+                "type": "keyword",
+                "ignore_above": 1024
+              }
+            }
+          },
+          "response_code": {
+            "type": "keyword",
+            "ignore_above": 1024
+          }
+        }
+      },
+      "event": {
+        "properties": {
+          "action": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "category": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "code": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "created": {
+            "type": "date"
+          },
+          "dataset": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "id": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "kind": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "module": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "original": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "outcome": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "provider": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "reason": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "severity": {
+            "type": "long"
+          },
+          "type": {
+            "type": "keyword",
+            "ignore_above": 1024
+          }
+        }
+      },
+      "file": {
+        "properties": {
+          "name": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "path": {
+            "type": "keyword",
+            "ignore_above": 1024
+          }
+        }
+      },
+      "host": {
+        "properties": {
+          "hostname": {
+            "type": "keyword",
+            "ignore_above": 1024
+          }
+        }
+      },
+      "network": {
+        "properties": {
+          "direction": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "name": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "transport": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "vlan": {
+            "properties": {
+              "id": {
+                "type": "keyword",
+                "ignore_above": 1024
+              }
+            }
+          }
+        }
+      },
+      "observer": {
+        "properties": {
+          "egress": {
+            "properties": {
+              "interface": {
+                "properties": {
+                  "name": {
+                    "type": "keyword",
+                    "ignore_above": 1024
+                  }
+                }
+              },
+              "zone": {
+                "type": "keyword",
+                "ignore_above": 1024
+              }
+            }
+          },
+          "hostname": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "ingress": {
+            "properties": {
+              "interface": {
+                "properties": {
+                  "name": {
+                    "type": "keyword",
+                    "ignore_above": 1024
+                  }
+                }
+              },
+              "zone": {
+                "type": "keyword",
+                "ignore_above": 1024
+              }
+            }
+          },
+          "ip": {
+            "type": "ip"
+          },
+          "mac": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "name": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "os": {
+            "properties": {
+              "version": {
+                "type": "keyword",
+                "ignore_above": 1024
+              }
+            }
+          },
+          "product": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "type": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "vendor": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "version": {
+            "type": "keyword",
+            "ignore_above": 1024
+          }
+        }
+      },
+      "process": {
+        "properties": {
+          "code_signature": {
+            "properties": {
+              "signing_id": {
+                "type": "keyword",
+                "ignore_above": 1024
+              },
+              "status": {
+                "type": "keyword",
+                "ignore_above": 1024
+              },
+              "valid": {
+                "type": "boolean"
+              }
+            }
+          },
+          "command_line": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "executable": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "hash": {
+            "properties": {
+              "md5": {
+                "type": "keyword",
+                "ignore_above": 1024
+              },
+              "sha1": {
+                "type": "keyword",
+                "ignore_above": 1024
+              },
+              "sha256": {
+                "type": "keyword",
+                "ignore_above": 1024
+              }
+            }
+          },
+          "name": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "parent": {
+            "properties": {
+              "command_line": {
+                "type": "keyword",
+                "ignore_above": 1024
+              },
+              "executable": {
+                "type": "keyword",
+                "ignore_above": 1024
+              },
+              "pid": {
+                "type": "long"
+              }
+            }
+          },
+          "pe": {
+            "properties": {
+              "imphash": {
+                "type": "keyword",
+                "ignore_above": 1024
+              }
+            }
+          },
+          "pid": {
+            "type": "long"
+          },
+          "thread": {
+            "properties": {
+              "id": {
+                "type": "long"
+              }
+            }
+          }
+        }
+      },
+      "registry": {
+        "properties": {
+          "hive": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "path": {
+            "type": "keyword",
+            "ignore_above": 1024
+          }
+        }
+      },
+      "rule": {
+        "properties": {
+          "description": {
+            "type": "keyword",
+            "ignore_above": 1024
+          }
+        }
+      },
+      "source": {
+        "properties": {
+          "domain": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "ip": {
+            "type": "ip"
+          },
+          "mac": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "port": {
+            "type": "long"
+          },
+          "user": {
+            "properties": {
+              "domain": {
+                "type": "keyword",
+                "ignore_above": 1024
+              },
+              "group": {
+                "properties": {
+                  "id": {
+                    "type": "keyword",
+                    "ignore_above": 1024
+                  }
+                }
+              },
+              "id": {
+                "type": "keyword",
+                "ignore_above": 1024
+              },
+              "name": {
+                "type": "keyword",
+                "ignore_above": 1024
+              }
+            }
+          }
+        }
+      },
+      "tags": {
+        "type": "keyword",
+        "ignore_above": 1024
+      },
+      "user": {
+        "properties": {
+          "name": {
+            "type": "keyword",
+            "ignore_above": 1024
+          }
+        }
+      }
+    }
+  }
+}
