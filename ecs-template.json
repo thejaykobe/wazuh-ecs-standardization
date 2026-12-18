@@ -17,6 +17,7 @@
         "type": "date"
       },
       "client": {
+        "type": "object",
         "properties": {
           "domain": {
             "type": "keyword",
@@ -32,6 +33,7 @@
         }
       },
       "destination": {
+        "type": "object",
         "properties": {
           "domain": {
             "type": "keyword",
@@ -48,6 +50,7 @@
             "type": "long"
           },
           "user": {
+            "type": "object",
             "properties": {
               "domain": {
                 "type": "keyword",
@@ -66,8 +69,10 @@
         }
       },
       "device": {
+        "type": "object",
         "properties": {
           "model": {
+            "type": "object",
             "properties": {
               "identifier": {
                 "type": "keyword",
@@ -78,8 +83,10 @@
         }
       },
       "dns": {
+        "type": "object",
         "properties": {
           "question": {
+            "type": "object",
             "properties": {
               "name": {
                 "type": "keyword",
@@ -94,6 +101,7 @@
         }
       },
       "event": {
+        "type": "object",
         "properties": {
           "action": {
             "type": "keyword",
@@ -152,6 +160,7 @@
         }
       },
       "file": {
+        "type": "object",
         "properties": {
           "name": {
             "type": "keyword",
@@ -164,6 +173,7 @@
         }
       },
       "host": {
+        "type": "object",
         "properties": {
           "hostname": {
             "type": "keyword",
@@ -172,6 +182,7 @@
         }
       },
       "network": {
+        "type": "object",
         "properties": {
           "direction": {
             "type": "keyword",
@@ -186,6 +197,7 @@
             "ignore_above": 1024
           },
           "vlan": {
+            "type": "object",
             "properties": {
               "id": {
                 "type": "keyword",
@@ -196,10 +208,13 @@
         }
       },
       "observer": {
+        "type": "object",
         "properties": {
           "egress": {
+            "type": "object",
             "properties": {
               "interface": {
+                "type": "object",
                 "properties": {
                   "name": {
                     "type": "keyword",
@@ -218,8 +233,10 @@
             "ignore_above": 1024
           },
           "ingress": {
+            "type": "object",
             "properties": {
               "interface": {
+                "type": "object",
                 "properties": {
                   "name": {
                     "type": "keyword",
@@ -245,6 +262,7 @@
             "ignore_above": 1024
           },
           "os": {
+            "type": "object",
             "properties": {
               "version": {
                 "type": "keyword",
@@ -271,8 +289,10 @@
         }
       },
       "process": {
+        "type": "object",
         "properties": {
           "code_signature": {
+            "type": "object",
             "properties": {
               "signing_id": {
                 "type": "keyword",
@@ -296,6 +316,7 @@
             "ignore_above": 1024
           },
           "hash": {
+            "type": "object",
             "properties": {
               "md5": {
                 "type": "keyword",
@@ -316,6 +337,7 @@
             "ignore_above": 1024
           },
           "parent": {
+            "type": "object",
             "properties": {
               "command_line": {
                 "type": "keyword",
@@ -331,6 +353,7 @@
             }
           },
           "pe": {
+            "type": "object",
             "properties": {
               "imphash": {
                 "type": "keyword",
@@ -342,6 +365,7 @@
             "type": "long"
           },
           "thread": {
+            "type": "object",
             "properties": {
               "id": {
                 "type": "long"
@@ -351,6 +375,7 @@
         }
       },
       "registry": {
+        "type": "object",
         "properties": {
           "hive": {
             "type": "keyword",
@@ -363,6 +388,7 @@
         }
       },
       "rule": {
+        "type": "object",
         "properties": {
           "description": {
             "type": "keyword",
@@ -371,6 +397,7 @@
         }
       },
       "source": {
+        "type": "object",
         "properties": {
           "domain": {
             "type": "keyword",
@@ -387,12 +414,14 @@
             "type": "long"
           },
           "user": {
+            "type": "object",
             "properties": {
               "domain": {
                 "type": "keyword",
                 "ignore_above": 1024
               },
               "group": {
+                "type": "object",
                 "properties": {
                   "id": {
                     "type": "keyword",
@@ -417,6 +446,7 @@
         "ignore_above": 1024
       },
       "user": {
+        "type": "object",
         "properties": {
           "name": {
             "type": "keyword",
