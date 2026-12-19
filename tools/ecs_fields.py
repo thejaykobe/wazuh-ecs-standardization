@@ -137,7 +137,10 @@ def template():
         node = props
         parts = field.split(".")
         for part in parts[:-1]:
-            node = node.setdefault(part, {"properties": {}}).setdefault("properties", {})
+            # Explicit "object" so this template wins the legacy-template merge
+            # where Wazuh's stock template maps the same name as a leaf
+            # (e.g. stock `host` is keyword; ECS host.* is an object).
+            node = node.setdefault(part, {"type": "object", "properties": {}})["properties"]
         node[parts[-1]] = mapping
 
     tpl = {
