@@ -44,10 +44,10 @@
     { "rename": { "field": "data.unifi.fw", "target_field": "unifi.firewall", "ignore_missing": true, "ignore_failure": true } },
     {
       "script": {
-        "description": "UniFi firewall policy (DESCR) -> rule.description, replacing the Wazuh rule description",
+        "description": "UniFi firewall policy (DESCR) -> rule.description, replacing the Wazuh rule description, except on scan alerts",
         "lang": "painless",
         "ignore_failure": true,
-        "source": "def p = ctx.unifi?.firewall?.policy; if (p != null) { if (ctx.rule == null) { ctx.rule = [:]; } ctx.rule.description = p; ctx.unifi.firewall.remove('policy'); }"
+        "source": "def p = ctx.unifi?.firewall?.policy; if (p != null && !['110145', '110146', '110149'].contains(ctx.rule?.id)) { if (ctx.rule == null) { ctx.rule = [:]; } ctx.rule.description = p; ctx.unifi.firewall.remove('policy'); }"
       }
     },
     { "remove": { "field": ["unifi.firewall.mac", "unifi.firewall.action"], "ignore_missing": true, "ignore_failure": true } },

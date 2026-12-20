@@ -406,7 +406,7 @@ Firewall (iptables LOG) lines, `advanced/wazuh-unifi-firewall`:
 
 | UniFi | ECS |
 |---|---|
-| `DESCR` (firewall policy name) | `rule.description` (replaces the Wazuh rule description for these events) |
+| `DESCR` (firewall policy name) | `rule.description` (replaces the Wazuh rule description for these events). Scan alerts (110145, 110146, 110149) keep their own description, with the policy in `unifi.firewall.policy` |
 | `[SRC_ZONE_DST_ZONE-...]` | `observer.ingress.zone` / `observer.egress.zone` |
 | `IN` / `OUT` | `observer.ingress.interface.name` / `observer.egress.interface.name` |
 | `SRC` / `SPT`, `DST` / `DPT` | `source.ip` / `source.port`, `destination.ip` / `destination.port` |
