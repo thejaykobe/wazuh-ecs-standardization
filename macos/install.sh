@@ -31,13 +31,19 @@ stop_collector() {
 strip_ours() {
   perl -0pe 's/\Q'"$BEGIN"'\E.*?\Q'"$END"'\E\n?//s; s/<!-- wazuh-ecs stock (.*?) wazuh-ecs stock -->/$1/sg' "$CONF"
 }
+# Read the whole status first: with pipefail, "status | grep -q" fails when grep stops reading early
+agent_ok() {
+  local st; st=$($W/bin/wazuh-control status 2>/dev/null || true)
+  [[ $st == *"wazuh-logcollector is running"* && $st == *"wazuh-agentd is running"* ]]
+}
+wait_agent() { for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do agent_ok && { sleep 3; agent_ok && return 0; }; sleep 2; done; return 1; }
 apply() {  # new config file
   cmp -s "$1" $CONF && [ "${LOCAL_CHANGED:-0}" = 0 ] && { echo "wazuh: settings already current"; return; }
   mkdir -p -m 700 "$BACKUP"; cp -p $CONF "$BACKUP/"; cat "$1" > $CONF
-  $W/bin/wazuh-control restart >/dev/null 2>&1 || true; sleep 3
-  if ! $W/bin/wazuh-control status | grep -q 'wazuh-logcollector is running' || ! $W/bin/wazuh-control status | grep -q 'wazuh-agentd is running'; then
+  $W/bin/wazuh-control restart >/dev/null 2>&1 || true
+  if ! wait_agent; then
     cat "$BACKUP/ossec.conf" > $CONF; $W/bin/wazuh-control restart >/dev/null 2>&1 || true
-    tail -5 $W/logs/ossec.log >&2; die "the agent would not start with the new settings; put the old ones back"
+    grep -E 'ERROR|CRITICAL' $W/logs/ossec.log | tail -5 >&2 || true; die "the agent would not start with the new settings; put the old ones back"
   fi
   echo "wazuh: settings updated, agent restarted (backup: $BACKUP)"
 }
@@ -82,7 +88,7 @@ PLIST_EOF
   plutil -lint -s "$TMP/plist" || die "bad service file"
   stop_collector; install -o root -g wheel -m 644 "$TMP/plist" "$PLIST"
   launchctl bootstrap system "$PLIST"; sleep 2
-  launchctl print system/$LABEL | grep -q 'state = running' || die "the Docker collector did not start, see $LOGS/collector.err"
+  [[ $(launchctl print system/$LABEL 2>/dev/null || true) == *'state = running'* ]] || die "the Docker collector did not start, see $LOGS/collector.err"
   echo "docker: collecting container activity${OUTPUT:+ (not container output)}"
 else echo "docker: not installed, skipping"; fi
 
