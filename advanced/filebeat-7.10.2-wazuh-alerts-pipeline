@@ -388,6 +388,13 @@
       }
     },
     {
+      "pipeline": {
+        "if": "ctx.event?.module == null && ctx.message == null",
+        "name": "wazuh-syslog",
+        "ignore_failure": true
+      }
+    },
+    {
       "remove": {
         "field": "full_log",
         "ignore_missing": true,

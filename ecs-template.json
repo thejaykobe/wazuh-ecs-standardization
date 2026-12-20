@@ -35,6 +35,9 @@
       "destination": {
         "type": "object",
         "properties": {
+          "bytes": {
+            "type": "long"
+          },
           "domain": {
             "type": "keyword",
             "ignore_above": 1024
@@ -45,6 +48,9 @@
           "mac": {
             "type": "keyword",
             "ignore_above": 1024
+          },
+          "packets": {
+            "type": "long"
           },
           "port": {
             "type": "long"
@@ -193,6 +199,10 @@
           "level": {
             "type": "keyword",
             "ignore_above": 1024
+          },
+          "logger": {
+            "type": "keyword",
+            "ignore_above": 1024
           }
         }
       },
@@ -202,6 +212,13 @@
       "network": {
         "type": "object",
         "properties": {
+          "application": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "bytes": {
+            "type": "long"
+          },
           "direction": {
             "type": "keyword",
             "ignore_above": 1024
@@ -209,6 +226,9 @@
           "name": {
             "type": "keyword",
             "ignore_above": 1024
+          },
+          "packets": {
+            "type": "long"
           },
           "transport": {
             "type": "keyword",
@@ -422,7 +442,19 @@
       "rule": {
         "type": "object",
         "properties": {
+          "category": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
           "description": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "name": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "ruleset": {
             "type": "keyword",
             "ignore_above": 1024
           }
@@ -431,6 +463,9 @@
       "source": {
         "type": "object",
         "properties": {
+          "bytes": {
+            "type": "long"
+          },
           "domain": {
             "type": "keyword",
             "ignore_above": 1024
@@ -441,6 +476,9 @@
           "mac": {
             "type": "keyword",
             "ignore_above": 1024
+          },
+          "packets": {
+            "type": "long"
           },
           "port": {
             "type": "long"
@@ -476,6 +514,15 @@
       "tags": {
         "type": "keyword",
         "ignore_above": 1024
+      },
+      "url": {
+        "type": "object",
+        "properties": {
+          "original": {
+            "type": "keyword",
+            "ignore_above": 1024
+          }
+        }
       },
       "user": {
         "type": "object",

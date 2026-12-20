@@ -92,6 +92,7 @@ You will basically follow the steps from above, and you'll also need to add the 
 - PUT _ingest/pipeline/wazuh-auth
 - PUT _ingest/pipeline/wazuh-dhcp
 - PUT _ingest/pipeline/wazuh-bind
+- PUT _ingest/pipeline/wazuh-syslog
 
 Add these before the main pipelines, which route to them.
 
@@ -102,7 +103,7 @@ Tested on Wazuh 4.14.11 all-in-one (Wazuh indexer = OpenSearch). The pipelines o
 Repo layout:
 
 - `advanced/filebeat-7.10.2-wazuh-{alerts,archives}-pipeline`: main pipelines, generated from Wazuh's stock 4.14 pipelines (`upstream/wazuh-4.14/`) by `tools/build_pipelines.py`. They route each source to its ECS sub-pipeline. Filebeat's metadata removes (event, host, tags ...) now run *before* the sub-pipelines, so the ECS `event.*`, `host.*` and `tags` those write survive.
-- `advanced/wazuh-*`: per-source ECS sub-pipelines (auditd, windows, wazuh, snoopy, unifi, unifi-firewall, unifi-device, docker, ollama, macos, auth, dhcp, bind, unifi-console)
+- `advanced/wazuh-*`: per-source ECS sub-pipelines (auditd, windows, wazuh, snoopy, unifi, unifi-firewall, unifi-device, docker, ollama, macos, auth, dhcp, bind, unifi-console, and syslog for everything the others don't handle)
 - `ecs-template.json`: legacy index template (order 1) that layers ECS types (ip, long, date ...) for every ECS field the pipelines write on top of Wazuh's stock template. Generated, don't edit by hand.
 - `wazuh/decoders/`, `wazuh/rules/`: Wazuh manager decoders and rules (copy to `/var/ossec/etc/decoders/` and `/var/ossec/etc/rules/`)
 - `linux/install.sh`: sets up auditd, snoopy and Docker logging on Linux hosts
@@ -129,13 +130,14 @@ Rule IDs used:
 | `macos_rules.xml` | 110270-110289 |
 | `bind_rules.xml` | 110290-110299 |
 | `baseline_rules.xml` | 110302-110349 |
+| `app_rules.xml` | 110350-110379 |
 | `zz_fallback_rules.xml` | 110300-110301 |
 
 Deploy to the indexer (Dev Tools or curl), in this order:
 
 ```
 PUT _template/wazuh-ecs                                  <- ecs-template.json
-PUT _ingest/pipeline/wazuh-auditd | wazuh-windows | wazuh-wazuh | wazuh-snoopy | wazuh-unifi | wazuh-unifi-firewall | wazuh-unifi-device | wazuh-docker | wazuh-ollama | wazuh-macos | wazuh-auth | wazuh-dhcp | wazuh-bind | wazuh-unifi-console
+PUT _ingest/pipeline/wazuh-auditd | wazuh-windows | wazuh-wazuh | wazuh-snoopy | wazuh-unifi | wazuh-unifi-firewall | wazuh-unifi-device | wazuh-docker | wazuh-ollama | wazuh-macos | wazuh-auth | wazuh-dhcp | wazuh-bind | wazuh-unifi-console | wazuh-syslog
 PUT _ingest/pipeline/filebeat-7.10.2-wazuh-alerts-pipeline
 PUT _ingest/pipeline/filebeat-7.10.2-wazuh-archives-pipeline
 ```
@@ -163,16 +165,20 @@ Archives are much larger than alerts, so add the retention policies below.
 
 ### Retention (ISM) ###
 
-The Wazuh indexer is OpenSearch, which uses Index State Management (ISM) instead of Elastic's ILM. `ism/` has two policies; their `ism_template` attaches them to new daily indices automatically:
+The Wazuh indexer is OpenSearch, which uses Index State Management (ISM) instead of Elastic's ILM. `ism/` has three policies; their `ism_template` attaches them to new daily indices automatically:
 
 - `wazuh-alerts-retention`: deletes `wazuh-alerts-*` indices 30 days after creation
 - `wazuh-archives-retention`: deletes `wazuh-archives-*` indices 7 days after creation
+- `wazuh-internal-retention`: deletes Wazuh's own `wazuh-monitoring-*` and `wazuh-statistics-*` indices 90 days after creation
 
 ```
 PUT  _plugins/_ism/policies/wazuh-alerts-retention     <- ism/wazuh-alerts-retention.json
 PUT  _plugins/_ism/policies/wazuh-archives-retention   <- ism/wazuh-archives-retention.json
+PUT  _plugins/_ism/policies/wazuh-internal-retention   <- ism/wazuh-internal-retention.json
 POST _plugins/_ism/add/wazuh-alerts-*   {"policy_id": "wazuh-alerts-retention"}     # indices that already exist
 POST _plugins/_ism/add/wazuh-archives-* {"policy_id": "wazuh-archives-retention"}
+POST _plugins/_ism/add/wazuh-monitoring-* {"policy_id": "wazuh-internal-retention"}
+POST _plugins/_ism/add/wazuh-statistics-* {"policy_id": "wazuh-internal-retention"}
 ```
 
 ### Linux hosts ###
@@ -251,6 +257,29 @@ Wazuh leaves the rule, and so its description, off any event that matches nothin
 | 10+ | likely attack or tampering | yes |
 
 Alerts start at `log_alert_level` (3 by default). Keep the `zz_` file name: Wazuh loads rule files alphabetically, and the fallback has to come last. If you filter on events having no rule, note that nearly every event now has one.
+
+### System messages and applications ###
+
+`wazuh-syslog` runs last and takes any event no other pipeline handled, so each one gets at least `message`, `process.name`, `process.pid` and `event.*`. Install `wazuh/decoders/app_decoders.xml` and `wazuh/rules/app_rules.xml` with it.
+
+| Source | ECS | Alerts |
+|---|---|---|
+| Wazuh dashboard requests | `source.ip`, `http.*`, `url.*`, `user_agent.original`, `event.duration` | login (3), failed login (5), eight failed from one address in five minutes (10) |
+| xrdp | `source.ip`, `source.port`, `user.name`, `log.level` | connection (3), failed login (5), repeated failures (10) |
+| Python `logging` output, such as uvicorn | `log.level`, `log.logger`, `message` | `CRITICAL` (5) |
+| AppArmor (journal and audit log) | `file.path`, `process.name`, `rule.name` (the profile), `event.outcome` | denied (3) |
+| systemd, logind, cron | `event.action`, `service.name`, `user.name`, `process.command_line` | no |
+| dpkg | `package.name`, `package.version`, `package.architecture` | Wazuh's own |
+| smartd | `message` | disk errors (10) |
+| Pi-hole, dnsmasq | `message` | could not start (7) |
+| auditd | `message` | audit events lost (5) |
+
+### UniFi detections ###
+
+- Threat detections follow UniFi's risk rating: low is level 6, medium 10, high and critical 12. The signature is in `rule.name`.
+- `event.type` is `allowed` when UniFi only reported the traffic and `denied` when it blocked it.
+- Rule 110149 (level 8) reports a host that tries 30 or more others on remote access, file sharing or database ports within 60 seconds **when the firewall allows it**. It needs logging on your allow policies, and repeats at most once an hour. Network scanners and monitoring tools trigger it too.
+- Rule 110145 (level 10) reports an internal host blocked on 20 or more ports within 60 seconds.
 
 ### Docker ###
 

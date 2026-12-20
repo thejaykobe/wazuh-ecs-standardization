@@ -51,6 +51,34 @@
     { "rename": { "field": "unifi_kv.in", "target_field": "observer.ingress.interface.name", "ignore_missing": true, "ignore_failure": true } },
     { "rename": { "field": "unifi_kv.out", "target_field": "observer.egress.interface.name", "ignore_missing": true, "ignore_failure": true } },
 
+    { "rename": { "field": "unifi_kv.deviceInboundInterface", "target_field": "observer.ingress.interface.name", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.deviceOutboundInterface", "target_field": "observer.egress.interface.name", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFIsrcZone", "target_field": "observer.ingress.zone", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFIdstZone", "target_field": "observer.egress.zone", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFIsrcClientMac", "target_field": "source.mac", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFIsrcClientHostname", "target_field": "source.domain", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFIdstClientMac", "target_field": "destination.mac", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFIdstClientHostname", "target_field": "destination.domain", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFIbytesSent", "target_field": "source.bytes", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFIbytesReceived", "target_field": "destination.bytes", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFIpacketsSent", "target_field": "source.packets", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFIpacketsReceived", "target_field": "destination.packets", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFItotalBytes", "target_field": "network.bytes", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFItotalPackets", "target_field": "network.packets", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFIipsSignature", "target_field": "rule.name", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFIpolicyName", "target_field": "rule.category", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.UNIFIpolicyType", "target_field": "rule.ruleset", "ignore_missing": true, "ignore_failure": true } },
+    { "rename": { "field": "unifi_kv.app", "target_field": "network.application", "ignore_missing": true, "ignore_failure": true } },
+    { "lowercase": { "field": "network.application", "ignore_missing": true, "ignore_failure": true } },
+    {
+      "script": {
+        "description": "UniFi's own direction names to ECS",
+        "lang": "painless",
+        "ignore_failure": true,
+        "source": "def v = ctx.unifi_kv?.remove('UNIFIdirection'); if (v == null) { return; } if (ctx.network == null) { ctx.network = new HashMap(); } ctx.network.direction = v == 'outgoing' ? 'outbound' : (v == 'incoming' ? 'inbound' : (v == 'local' ? 'internal' : 'unknown'));"
+      }
+    },
+
     { "rename": { "field": "unifi_kv.UNIFIclientIp", "target_field": "client.ip", "ignore_missing": true, "ignore_failure": true } },
     { "rename": { "field": "unifi_kv.UNIFIclientMac", "target_field": "client.mac", "ignore_missing": true, "ignore_failure": true } },
     { "rename": { "field": "unifi_kv.UNIFIclientHostname", "target_field": "client.domain", "ignore_missing": true, "ignore_failure": true } },
@@ -92,7 +120,7 @@
         "description": "ECS categorization (event.kind / category / type / outcome)",
         "lang": "painless",
         "ignore_failure": true,
-        "source": "String prod = ctx.observer?.product == null ? '' : ctx.observer.product; String name = ctx.event?.action == null ? '' : ctx.event.action.toLowerCase(); String cat = ''; if (ctx.data?.unifi?.category != null) { cat += ctx.data.unifi.category.toLowerCase(); } if (ctx.data?.unifi?.subcategory != null) { cat += ' ' + ctx.data.unifi.subcategory.toLowerCase(); } List c = new ArrayList(); List t = new ArrayList(); String kind = 'event'; if (cat =~ /threat|ips|ids|intrusion|honeypot|security_detection/ || name =~ /threat|intrusion|honeypot|malware|exploit/) { kind = 'alert'; c.add('intrusion_detection'); c.add('network'); t.add('denied'); } else if (cat.contains('firewall') || name.contains('firewall')) { c.add('network'); t.add('connection'); if (name =~ /block|drop|reject|deny/) { t.add('denied'); ctx.event.outcome = 'failure'; } else { t.add('allowed'); ctx.event.outcome = 'success'; } } else if (name =~ /log ?in|sign ?in|logged/) { c.add('authentication'); t.add('start'); ctx.event.outcome = (name =~ /fail|invalid|denied/) ? 'failure' : 'success'; } else if (name.startsWith('admin ') || cat =~ /admin|audit/) { c.add('configuration'); c.add('iam'); t.add(name =~ /remov|delet/ ? 'deletion' : (name =~ /creat|add/ ? 'creation' : 'change')); } else if (cat.contains('vpn')) { c.add('network'); c.add('session'); t.add(name.contains('disconnect') ? 'end' : 'start'); } else if (cat.contains('client')) { c.add('network'); t.add(name.contains('disconnect') ? 'end' : 'connection'); } else if (prod == 'UniFi Protect') { c.add('host'); t.add('info'); } else { c.add('host'); t.add('info'); } ctx.event.kind = kind; ctx.event.category = c; ctx.event.type = t;"
+        "source": "String prod = ctx.observer?.product == null ? '' : ctx.observer.product; String name = ctx.event?.action == null ? '' : ctx.event.action.toLowerCase(); String cat = ''; if (ctx.data?.unifi?.category != null) { cat += ctx.data.unifi.category.toLowerCase(); } if (ctx.data?.unifi?.subcategory != null) { cat += ' ' + ctx.data.unifi.subcategory.toLowerCase(); } List c = new ArrayList(); List t = new ArrayList(); String kind = 'event'; if (cat =~ /threat|ips|ids|intrusion|honeypot|security_detection/ || name =~ /threat|intrusion|honeypot|malware|exploit/) { kind = 'alert'; c.add('intrusion_detection'); c.add('network'); def act = ctx.unifi_kv?.act; if (act == 'allowed') { t.add('allowed'); } else if (act != null) { t.add('denied'); } else { t.add('info'); } } else if (cat.contains('firewall') || name.contains('firewall')) { c.add('network'); t.add('connection'); if (name =~ /block|drop|reject|deny/) { t.add('denied'); ctx.event.outcome = 'failure'; } else { t.add('allowed'); ctx.event.outcome = 'success'; } } else if (name =~ /log ?in|sign ?in|logged/) { c.add('authentication'); t.add('start'); ctx.event.outcome = (name =~ /fail|invalid|denied/) ? 'failure' : 'success'; } else if (name.startsWith('admin ') || cat =~ /admin|audit/) { c.add('configuration'); c.add('iam'); t.add(name =~ /remov|delet/ ? 'deletion' : (name =~ /creat|add/ ? 'creation' : 'change')); } else if (cat.contains('vpn')) { c.add('network'); c.add('session'); t.add(name.contains('disconnect') ? 'end' : 'start'); } else if (cat.contains('client')) { c.add('network'); t.add(name.contains('disconnect') ? 'end' : 'connection'); } else if (prod == 'UniFi Protect') { c.add('host'); t.add('info'); } else { c.add('host'); t.add('info'); } ctx.event.kind = kind; ctx.event.category = c; ctx.event.type = t;"
       }
     },
 

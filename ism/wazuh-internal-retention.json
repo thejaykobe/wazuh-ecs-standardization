@@ -1,0 +1,38 @@
+{
+  "policy": {
+    "description": "Delete Wazuh's own monitoring and statistics indices 90d after creation - https://github.com/thejaykobe/wazuh-ecs-standardization",
+    "default_state": "hot",
+    "states": [
+      {
+        "name": "hot",
+        "actions": [],
+        "transitions": [
+          {
+            "state_name": "delete",
+            "conditions": {
+              "min_index_age": "90d"
+            }
+          }
+        ]
+      },
+      {
+        "name": "delete",
+        "actions": [
+          {
+            "delete": {}
+          }
+        ],
+        "transitions": []
+      }
+    ],
+    "ism_template": [
+      {
+        "index_patterns": [
+          "wazuh-monitoring-*",
+          "wazuh-statistics-*"
+        ],
+        "priority": 100
+      }
+    ]
+  }
+}

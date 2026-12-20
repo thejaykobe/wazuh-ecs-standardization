@@ -1,0 +1,133 @@
+<!--
+  Services that log through the system journal. IDs 110350-110379. Needs app_decoders.xml.
+  The level 0 rules keep Wazuh's generic 1002 ("error" anywhere in the text) away from these sources.
+-->
+<group name="dashboard,web,">
+  <rule id="110350" level="0">
+    <decoded_as>wazuh-dashboard</decoded_as>
+    <description>Wazuh dashboard: $(dashboard.method) $(dashboard.path) $(dashboard.status)</description>
+  </rule>
+
+  <rule id="110351" level="1">
+    <if_sid>110350</if_sid>
+    <description>Wazuh dashboard: $(dashboard.method) $(dashboard.path) $(dashboard.status)</description>
+  </rule>
+
+  <rule id="110352" level="2">
+    <if_sid>110350</if_sid>
+    <field name="dashboard.status" type="pcre2">^(401|403|5\d\d)$</field>
+    <description>Wazuh dashboard: request refused or failed, $(dashboard.method) $(dashboard.path) $(dashboard.status)</description>
+  </rule>
+
+  <rule id="110353" level="3">
+    <if_sid>110350</if_sid>
+    <field name="dashboard.path" type="pcre2">^/auth/login$</field>
+    <field name="dashboard.method">^post$</field>
+    <field name="dashboard.status" type="pcre2">^2\d\d$</field>
+    <description>Wazuh dashboard: login from $(srcip)</description>
+    <group>authentication_success,</group>
+  </rule>
+
+  <rule id="110354" level="5">
+    <if_sid>110350</if_sid>
+    <field name="dashboard.path" type="pcre2">^/auth/login$</field>
+    <field name="dashboard.method">^post$</field>
+    <field name="dashboard.status" type="pcre2">^4\d\d$</field>
+    <description>Wazuh dashboard: failed login from $(srcip)</description>
+    <group>authentication_failed,</group>
+    <mitre><id>T1110</id></mitre>
+  </rule>
+
+  <rule id="110355" level="10" frequency="8" timeframe="300" ignore="60">
+    <if_matched_sid>110354</if_matched_sid>
+    <same_srcip />
+    <description>Wazuh dashboard: repeated failed logins from $(srcip), likely password guessing</description>
+    <group>authentication_failures,</group>
+    <mitre><id>T1110</id></mitre>
+  </rule>
+</group>
+
+<group name="python,application,">
+  <rule id="110356" level="0">
+    <decoded_as>python-log</decoded_as>
+    <description>$(program_name): $(python.level) message</description>
+  </rule>
+
+  <rule id="110357" level="1">
+    <if_sid>110356</if_sid>
+    <description>$(program_name): $(python.level) from $(python.logger)</description>
+  </rule>
+
+  <rule id="110358" level="2">
+    <if_sid>110356</if_sid>
+    <field name="python.level">^WARNING$|^ERROR$</field>
+    <description>$(program_name): $(python.level) from $(python.logger)</description>
+  </rule>
+
+  <rule id="110359" level="5">
+    <if_sid>110356</if_sid>
+    <field name="python.level">^CRITICAL$</field>
+    <description>$(program_name): critical error in $(python.logger)</description>
+  </rule>
+</group>
+
+<group name="xrdp,remote_desktop,">
+  <rule id="110360" level="0">
+    <decoded_as>xrdp</decoded_as>
+    <description>Remote desktop (xrdp): service message</description>
+  </rule>
+
+  <rule id="110361" level="1">
+    <if_sid>110360</if_sid>
+    <description>Remote desktop (xrdp): service message</description>
+  </rule>
+
+  <rule id="110362" level="2">
+    <if_sid>110360</if_sid>
+    <match type="pcre2">^\[(ERROR|CORE ?)\]</match>
+    <description>Remote desktop (xrdp): error, often a client that connected and left</description>
+  </rule>
+
+  <rule id="110363" level="3">
+    <if_sid>110360</if_sid>
+    <match>connection received from</match>
+    <description>Remote desktop (xrdp): connection from $(srcip)</description>
+  </rule>
+
+  <rule id="110364" level="5">
+    <if_sid>110360</if_sid>
+    <match>AUTHFAIL: </match>
+    <description>Remote desktop (xrdp): failed login for $(dstuser) from $(srcip)</description>
+    <group>authentication_failed,</group>
+    <mitre><id>T1110</id></mitre>
+  </rule>
+
+  <rule id="110365" level="10" frequency="8" timeframe="300" ignore="60">
+    <if_matched_sid>110364</if_matched_sid>
+    <same_srcip />
+    <description>Remote desktop (xrdp): repeated failed logins from $(srcip), likely password guessing</description>
+    <group>authentication_failures,</group>
+    <mitre><id>T1110</id></mitre>
+  </rule>
+</group>
+
+<group name="smartd,hardware,">
+  <rule id="110366" level="1">
+    <if_sid>2800</if_sid>
+    <description>Disk health (smartd): routine reading</description>
+  </rule>
+
+  <rule id="110367" level="10">
+    <if_sid>2800</if_sid>
+    <match type="pcre2">(?i)FAILED SMART self-check|SMART Failure|FAILURE PREDICTED|\d+ (Currently unreadable|Offline uncorrectable|Total unreadable|Total offline uncorrectable)|error count increased|is (at or )?below threshold|BACK UP DATA NOW</match>
+    <description>Disk health (smartd): a disk is reporting errors and may be failing</description>
+  </rule>
+</group>
+
+<group name="dns,service_availability,">
+  <rule id="110368" level="7">
+    <program_name type="pcre2">^(pihole-FTL|dnsmasq)$</program_name>
+    <match type="pcre2">FATAL ERROR|FAILED to start up</match>
+    <description>$(program_name): the DNS/DHCP service could not start</description>
+  </rule>
+</group>

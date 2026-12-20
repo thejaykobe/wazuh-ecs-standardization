@@ -125,6 +125,30 @@
     <description>Wazuh: output of a scheduled check</description>
   </rule>
 
+  <rule id="110326" level="1">
+    <program_name>^systemd-logind$</program_name>
+    <match type="pcre2">^New session |^Session \S+ logged out|^Removed session </match>
+    <description>systemd: login session started or ended</description>
+  </rule>
+
+  <!-- Container start and stop: each one adds or removes a virtual network interface -->
+  <rule id="110327" level="1">
+    <program_name type="pcre2">^(kernel|systemd-networkd|systemd-udevd|networkd-dispatcher)$</program_name>
+    <regex type="pcre2">\b(veth\w+|br-[0-9a-f]{12}|docker\d+)\b|Unknown index \d+ seen</regex>
+    <description>Container network interface added, removed or changed state</description>
+  </rule>
+
+  <rule id="110328" level="1">
+    <program_name type="pcre2">(?i)^cron$</program_name>
+    <match type="pcre2">^\(\S+\) CMD </match>
+    <description>cron: command started</description>
+  </rule>
+
+  <rule id="110329" level="1">
+    <program_name>^kernel$</program_name>
+    <description>Kernel message</description>
+  </rule>
+
   <!-- Wazuh's "Unknown problem somewhere in the system", with the program named -->
   <rule id="110325" level="2">
     <if_sid>1002</if_sid>
@@ -157,5 +181,24 @@
     <if_sid>510</if_sid>
     <match type="pcre2">^Trojaned version of file '/(usr/)?bin/(ls|env|echo|chown|chmod|chgrp|cat|date|md5sum|uname)' detected.*\(Generic\)</match>
     <description>Rootcheck: coreutils command matches a generic signature (expected with Rust coreutils)</description>
+  </rule>
+
+  <!-- Wazuh calls every AVC event SELinux; Ubuntu and Debian use AppArmor -->
+  <rule id="110334" level="3">
+    <if_sid>80730</if_sid>
+    <match type="pcre2">apparmor="DENIED"</match>
+    <description>AppArmor blocked $(audit.exe) from an action outside its profile</description>
+  </rule>
+
+  <rule id="110335" level="1">
+    <if_sid>80730</if_sid>
+    <match type="pcre2">apparmor="(ALLOWED|STATUS|AUDIT)"</match>
+    <description>AppArmor: allowed action or status change</description>
+  </rule>
+
+  <rule id="110336" level="5">
+    <program_name>^auditd$</program_name>
+    <match type="pcre2">No buffer space available|Audit daemon (is low on|has no) (disk )?space|suspending logging</match>
+    <description>auditd: audit events are being lost</description>
   </rule>
 </group>

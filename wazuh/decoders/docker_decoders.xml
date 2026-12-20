@@ -10,3 +10,12 @@
   <prematch>^{\s*"</prematch>
   <plugin_decoder>JSON_Decoder</plugin_decoder>
 </decoder>
+
+<!-- Docker daemon on a host that isn't on UTC. Wazuh's stock decoder only accepts times ending in Z:
+  time="2026-01-02T03:04:05.678901234-06:00" level=error msg="..." -->
+<decoder name="docker">
+  <program_name>^dockerd|^containerd</program_name>
+  <prematch type="pcre2">^time="[^"]+[+-]\d\d:\d\d" level=\S+ msg="</prematch>
+  <regex type="pcre2">level=(\S+) msg="((?:[^"\\]|\\.)*)"</regex>
+  <order>docker.level,docker.message</order>
+</decoder>

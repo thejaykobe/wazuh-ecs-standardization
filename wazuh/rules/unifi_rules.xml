@@ -118,6 +118,27 @@
       <group>ids,pci_dss_11.4,</group>
     </rule>
 
+    <!-- UniFi's own risk rating; medium stays at level 10 -->
+    <rule id="110052" level="12">
+      <if_sid>110051</if_sid>
+      <match type="pcre2">UNIFIrisk=(high|critical)\b</match>
+      <description>UniFi security detection (high risk): $(cef.name) - $(unifi.msg)</description>
+      <group>ids,pci_dss_11.4,</group>
+    </rule>
+
+    <rule id="110053" level="6">
+      <if_sid>110051</if_sid>
+      <match type="pcre2">UNIFIrisk=low\b</match>
+      <description>UniFi security detection (low risk): $(cef.name) - $(unifi.msg)</description>
+      <group>ids,pci_dss_11.4,</group>
+    </rule>
+
+    <rule id="110045" level="7">
+      <if_sid>110040</if_sid>
+      <field name="cef.name" type="pcre2">(?i)(internet (disconnection|failover)|multiple internet|packet loss|high latency)</field>
+      <description>UniFi internet problem: $(cef.name)</description>
+    </rule>
+
     <rule id="110060" level="3">
       <if_sid>110040</if_sid>
       <field name="unifi.category" type="pcre2">(?i)client</field>
@@ -210,6 +231,24 @@
     <description>UniFi firewall allowed ($(unifi.fw.policy)): $(srcip) -> $(dstip):$(dstport)/$(protocol)</description>
   </rule>
 
+  <!-- Allowed, so nothing else would notice: one internal host trying many others on admin ports -->
+  <rule id="110148" level="1">
+    <if_sid>110141</if_sid>
+    <field name="unifi.fw.src_zone" negate="yes">^WAN$</field>
+    <field name="unifi.fw.tcp_flags">^SYN$</field>
+    <dstport type="pcre2">^(22|23|135|445|1433|3306|3389|5432|5900|5985)$</dstport>
+    <description>UniFi firewall allowed ($(unifi.fw.policy)): $(srcip) -> $(dstip):$(dstport)/$(protocol)</description>
+  </rule>
+
+  <rule id="110149" level="8" frequency="30" timeframe="60" ignore="3600">
+    <if_matched_sid>110148</if_matched_sid>
+    <same_srcip />
+    <different_dstip />
+    <description>UniFi firewall: $(srcip) is scanning the network, 30+ hosts tried on remote access, file sharing or database ports in 60s (allowed)</description>
+    <group>recon,pci_dss_11.4,</group>
+    <mitre><id>T1046</id></mitre>
+  </rule>
+
   <rule id="110147" level="1">
     <if_sid>110140</if_sid>
     <description>UniFi firewall: $(unifi.fw.src_zone) -> $(unifi.fw.dst_zone) $(unifi.fw.action) $(srcip) -> $(dstip):$(dstport)</description>
@@ -235,10 +274,10 @@
   </rule>
 
   <rule id="110145" level="10" frequency="20" timeframe="60">
-    <if_matched_sid>110142</if_matched_sid>
+    <if_matched_sid>110144</if_matched_sid>
     <same_srcip />
     <different_dstport />
-    <description>UniFi firewall: possible port scan from $(srcip) (20+ blocked ports in 60s)</description>
+    <description>UniFi firewall: possible port scan by internal host $(srcip) (20+ blocked ports in 60s)</description>
     <group>recon,pci_dss_11.4,</group>
     <mitre><id>T1046</id></mitre>
   </rule>

@@ -33,6 +33,20 @@
     <description>Docker: volume $(docker.Actor.ID) deleted</description>
   </rule>
 
+  <!-- Sent by every docker stop and restart. An abnormal exit still raises a level 7 "die". -->
+  <rule id="110239" level="3">
+    <if_sid>87924</if_sid>
+    <field name="docker.Action" type="pcre2">^kill$</field>
+    <description>Docker: Container $(docker.Actor.Attributes.name) was sent a signal (stop, restart or kill)</description>
+  </rule>
+
+  <!-- Docker only reports "delete" for images; containers are "destroy" -->
+  <rule id="110240" level="3">
+    <if_sid>87921</if_sid>
+    <field name="docker.Type">^image$</field>
+    <description>Docker: image $(docker.Actor.Attributes.name) deleted</description>
+  </rule>
+
   <rule id="110235" level="1">
     <if_sid>87900</if_sid>
     <description>Docker: $(docker.Type) $(docker.Action)</description>

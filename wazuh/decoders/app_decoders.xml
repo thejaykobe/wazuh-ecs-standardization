@@ -1,0 +1,44 @@
+<!--
+  Services that log through the system journal.
+  Install: /var/ossec/etc/decoders/app_decoders.xml
+-->
+
+<!-- Wazuh / OpenSearch Dashboards web requests:
+  {"type":"response",...,"method":"post","statusCode":401,"req":{"url":"/auth/login",...,"remoteAddress":"192.0.2.10","userAgent":"..."}...} -->
+<decoder name="wazuh-dashboard">
+  <program_name>^opensearch-dashboards$</program_name>
+  <prematch type="pcre2">^\{"type":"response",</prematch>
+  <regex type="pcre2">"method":"(\w+)","statusCode":(\d+),"req":\{"url":"([^"?]*)[^"]*".*?"remoteAddress":"([^"]+)"</regex>
+  <order>dashboard.method,dashboard.status,dashboard.path,srcip</order>
+</decoder>
+
+<!-- Python's logging module, as uvicorn and many other apps print it:
+  2026-01-02 03:04:05,678 WARNING [app.module] message
+  Any program: Wazuh skips decoders without a program_name when the line has one. -->
+<decoder name="python-log">
+  <program_name type="pcre2">.</program_name>
+  <prematch type="pcre2">^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} (?:DEBUG|INFO|WARNING|ERROR|CRITICAL) </prematch>
+  <regex type="pcre2">^\S+ \S+ (\w+) (?:\[([^\]]+)\] )?(.*)</regex>
+  <order>python.level,python.logger,python.message</order>
+</decoder>
+
+<!-- xrdp (remote desktop on Linux):
+  [INFO ] Socket 12: AF_INET6 connection received from ::ffff:192.0.2.10 port 56556
+  [INFO ] AUTHFAIL: user=alice ip=::ffff:192.0.2.10 time=1700000000 -->
+<decoder name="xrdp">
+  <program_name type="pcre2">^xrdp(?:-sesman)?$</program_name>
+</decoder>
+
+<decoder name="xrdp-connection">
+  <parent>xrdp</parent>
+  <prematch type="pcre2">connection received from </prematch>
+  <regex type="pcre2">connection received from (?:::ffff:)?([0-9a-fA-F.:]+) port (\d+)</regex>
+  <order>srcip,srcport</order>
+</decoder>
+
+<decoder name="xrdp-authfail">
+  <parent>xrdp</parent>
+  <prematch type="pcre2">AUTHFAIL: </prematch>
+  <regex type="pcre2">AUTHFAIL: user=(.*?) ip=(?:::ffff:)?([0-9a-fA-F.:]+) </regex>
+  <order>dstuser,srcip</order>
+</decoder>
