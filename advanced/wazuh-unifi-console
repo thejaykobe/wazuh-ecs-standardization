@@ -1,0 +1,12 @@
+{
+  "description": "UniFi console system messages to ECS - https://github.com/thejaykobe/wazuh-ecs-standardization",
+  "processors": [
+    {
+      "script": {
+        "lang": "painless",
+        "source": "def d = ctx.data?.unifi?.console; if (d == null) { return; } if (ctx.event == null) { ctx.event = new HashMap(); } ctx.event.kind = \"event\"; ctx.event.module = \"unifi\"; ctx.event.dataset = \"unifi.console\";\nif (ctx.process == null) { ctx.process = new HashMap(); } ctx.process.name = d.process; ctx.message = d.msg; if (ctx.observer == null) { ctx.observer = new HashMap(); } ctx.observer.vendor = \"Ubiquiti\"; if (ctx.predecoder?.hostname != null) { ctx.observer.name = ctx.predecoder.hostname; } ctx.remove(\"data\");",
+        "ignore_failure": true
+      }
+    }
+  ]
+}

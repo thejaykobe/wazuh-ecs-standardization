@@ -29,7 +29,7 @@ PIPELINES = [ROOT / "ingest-template.json", *sorted((ROOT / "advanced").glob("*"
 CUSTOM_PREFIXES = (
     "data.", "rule.", "decoder.", "predecoder.", "manager.", "agent.", "cluster.", "syscheck.",
     "GeoLocation", "location", "full_log", "previous_output", "previous_log", "timestamp", "id",
-    "input.", "docker.", "unifi.", "unifi_kv", "tags",
+    "input.", "docker.", "ollama.", "macos.", "bind.", "unifi.", "unifi_kv", "tags",
     "winlog.",  # not core ECS, but the namespace Elastic's own Windows integrations use
 )
 
@@ -142,6 +142,10 @@ def template():
             # (e.g. stock `host` is keyword; ECS host.* is an object).
             node = node.setdefault(part, {"type": "object", "properties": {}})["properties"]
         node[parts[-1]] = mapping
+
+    # Not ECS. Text, so that phrases can be searched; .keyword for exact matches and charts.
+    props.setdefault("docker", {"type": "object", "properties": {}})["properties"]["prompt"] = {
+        "type": "text", "fields": {"keyword": {"type": "keyword", "ignore_above": 8000}}}
 
     tpl = {
         "order": 1,

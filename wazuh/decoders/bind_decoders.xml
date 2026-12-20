@@ -1,0 +1,19 @@
+<!--
+  BIND 9 query, response and RPZ (blocklist) logs, with print-time iso8601-utc and print-category yes:
+    2026-12-20T17:03:50.267Z queries: client @0xffff85370000 10.0.0.5#44883 (www.example.com): query: www.example.com IN A +E(0)K (10.0.0.1)
+    2026-12-20T17:03:50.267Z responses: client @0xffff85370000 10.0.0.5#44883 (www.example.com): response: www.example.com IN A NOERROR 2 0 1 +E(0)K (10.0.0.1)
+    2026-12-20T17:03:50.267Z rpz: client @0xffff85370000 10.0.0.5#44883 (ads.example.com): rpz QNAME Local-Data rewrite ads.example.com/A/IN via ads.example.com.rpz
+  Responses rebuilt from dnstap can add the answers, which BIND's own response log leaves out:
+    2026-12-20T17:03:50.267Z responses: client 10.0.0.5#44883 (www.example.com): response: www.example.com IN A NOERROR 2 0 1 + answers: CNAME=example.com. A=192.0.2.10
+
+  The agent must label the lines, or Wazuh misreads BIND's timestamp and no decoder can match:
+    <out_format>$(timestamp) $(hostname) bind-dns: $(log)</out_format>
+  See "DNS" in the README. The wazuh-bind pipeline splits the last part.
+  Install: /var/ossec/etc/decoders/bind_decoders.xml
+-->
+<decoder name="bind-dns">
+  <program_name>^bind-dns$</program_name>
+  <prematch type="pcre2">client (?:@0x[0-9a-f]+ )?[0-9a-fA-F.:]+</prematch>
+  <regex type="pcre2">client (?:@0x[0-9a-f]+ )?([0-9a-fA-F.:]+)(?:%[^\s#]+)?#(\d+)(?:/key \S+)? \((.*?)\): (?:view \S+: )?((?:query|response): .*|rpz .*)</regex>
+  <order>srcip,srcport,bind.name,bind.detail</order>
+</decoder>

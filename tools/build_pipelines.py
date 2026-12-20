@@ -32,6 +32,15 @@ SUB_PIPELINES = [
     ("ctx.decoder?.name == 'unifi-device'", "wazuh-unifi-device"),
     ("ctx.decoder?.name == 'docker' || ctx.data?.integration == 'docker' || "
      "(ctx.location != null && ctx.location.contains('/containers/') && ctx.location.endsWith('-json.log'))", "wazuh-docker"),
+    ("ctx.decoder?.name == 'ollama-access' || ctx.decoder?.name == 'ollama-log' || "
+     "(ctx.location != null && ctx.location.contains('/.ollama/logs/'))", "wazuh-ollama"),
+    ("ctx.location == 'macos'", "wazuh-macos"),
+    ("ctx.location != 'macos' && ['sshd', 'sudo', 'pam', 'su'].contains(ctx.decoder?.name)", "wazuh-auth"),
+    ("ctx.decoder?.name == 'dnsmasq-dhcp'", "wazuh-dhcp"),
+    ("ctx.decoder?.name == 'bind-dns'", "wazuh-bind"),
+    ("ctx.decoder?.name == 'unifi-console'", "wazuh-unifi-console"),
+    # Keep last: everything the pipelines above didn't handle
+    ("ctx.event?.module == null && ctx.message == null", "wazuh-syslog"),
 ]
 
 

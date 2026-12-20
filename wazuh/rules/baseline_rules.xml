@@ -1,0 +1,204 @@
+<!--
+  Descriptions for routine events. IDs 110302-110349.
+  The last resort for everything else is in zz_fallback_rules.xml.
+
+  Wazuh leaves the rule (description and level) off any event that matches nothing or ends at a
+  level 0 rule. These give such events a description at level 1 or 2. Alerts start at level 3
+  (log_alert_level), so none of them raise an alert, apart from the level 3 rules below.
+
+  Why some sources have a level 0 rule plus a level 1 child: Wazuh checks level 0 rules first, which
+  keeps its generic rules (1002 matches any "error", even DNS NOERROR) away from that source.
+-->
+<group name="baseline,">
+
+  <rule id="110302" level="0">
+    <decoded_as>unifi-console</decoded_as>
+    <description>UniFi console: $(unifi.console.process) message</description>
+  </rule>
+
+  <rule id="110306" level="1">
+    <if_sid>110302</if_sid>
+    <description>UniFi console: $(unifi.console.process) message</description>
+  </rule>
+
+  <rule id="110308" level="2">
+    <if_sid>110302</if_sid>
+    <field name="unifi.console.msg" type="pcre2">(?i)\b(error|errors|fail|failed|failure|fatal|panic|critical|segfault)\b</field>
+    <description>UniFi console: $(unifi.console.process) reported a problem</description>
+  </rule>
+
+  <rule id="110303" level="0">
+    <decoded_as>dnsmasq-dhcp</decoded_as>
+    <description>DHCP: $(dhcp.type) $(dhcp.ip) for $(dhcp.mac)</description>
+  </rule>
+
+  <rule id="110307" level="1">
+    <if_sid>110303</if_sid>
+    <description>DHCP: $(dhcp.type) $(dhcp.ip) for $(dhcp.mac)</description>
+  </rule>
+
+  <rule id="110304" level="2">
+    <if_sid>110303</if_sid>
+    <field name="dhcp.type">^NAK$|^DECLINE$</field>
+    <description>DHCP: address $(dhcp.ip) refused for $(dhcp.mac)</description>
+  </rule>
+
+  <rule id="110305" level="3">
+    <decoded_as>windows-date-format</decoded_as>
+    <regex type="pcre2">(^|\s)upgrade \S+:\S+ </regex>
+    <description>Package upgraded</description>
+  </rule>
+
+  <!-- Follow-ons to Wazuh's own level 0 rules -->
+  <rule id="110310" level="1">
+    <if_sid>40700</if_sid>
+    <description>systemd: service or session activity</description>
+  </rule>
+
+  <rule id="110311" level="1">
+    <if_sid>80700,92600</if_sid>
+    <description>Audit: $(audit.type) event</description>
+  </rule>
+
+  <rule id="110312" level="1">
+    <if_sid>6100</if_sid>
+    <description>Audit: event copied through the system journal</description>
+  </rule>
+
+  <rule id="110313" level="1">
+    <if_sid>5721,5722,5761</if_sid>
+    <description>sshd: connection closed</description>
+  </rule>
+
+  <rule id="110314" level="1">
+    <if_sid>5709</if_sid>
+    <description>sshd: routine message</description>
+  </rule>
+
+  <rule id="110315" level="1">
+    <if_sid>5521</if_sid>
+    <description>cron: job started for $(dstuser)</description>
+  </rule>
+
+  <rule id="110316" level="1">
+    <if_sid>5522</if_sid>
+    <description>cron: job finished for $(dstuser)</description>
+  </rule>
+
+  <rule id="110317" level="1">
+    <if_sid>2900</if_sid>
+    <description>Package manager activity</description>
+  </rule>
+
+  <rule id="110318" level="1">
+    <if_sid>52001</if_sid>
+    <description>AppArmor: allowed action or status change</description>
+  </rule>
+
+  <rule id="110319" level="1">
+    <if_sid>2940,82202,70000,2830,81100,86000</if_sid>
+    <description>Routine service message from $(hostname)</description>
+  </rule>
+
+  <rule id="110320" level="1">
+    <if_sid>221</if_sid>
+    <description>Wazuh inventory: system information update</description>
+  </rule>
+
+  <rule id="110321" level="1">
+    <if_sid>19000</if_sid>
+    <description>Wazuh configuration assessment: check data</description>
+  </rule>
+
+  <rule id="110322" level="1">
+    <if_sid>509,511,515</if_sid>
+    <description>Wazuh rootcheck: scan status or ignored result</description>
+  </rule>
+
+  <rule id="110323" level="1">
+    <if_sid>500,200</if_sid>
+    <description>Wazuh: agent status message</description>
+  </rule>
+
+  <rule id="110324" level="1">
+    <if_sid>530</if_sid>
+    <description>Wazuh: output of a scheduled check</description>
+  </rule>
+
+  <rule id="110326" level="1">
+    <program_name>^systemd-logind$</program_name>
+    <match type="pcre2">^New session |^Session \S+ logged out|^Removed session </match>
+    <description>systemd: login session started or ended</description>
+  </rule>
+
+  <!-- Container start and stop: each one adds or removes a virtual network interface -->
+  <rule id="110327" level="1">
+    <program_name type="pcre2">^(kernel|systemd-networkd|systemd-udevd|networkd-dispatcher)$</program_name>
+    <regex type="pcre2">\b(veth\w+|br-[0-9a-f]{12}|docker\d+)\b|Unknown index \d+ seen</regex>
+    <description>Container network interface added, removed or changed state</description>
+  </rule>
+
+  <rule id="110328" level="1">
+    <program_name type="pcre2">(?i)^cron$</program_name>
+    <match type="pcre2">^\(\S+\) CMD </match>
+    <description>cron: command started</description>
+  </rule>
+
+  <rule id="110329" level="1">
+    <program_name>^kernel$</program_name>
+    <description>Kernel message</description>
+  </rule>
+
+  <!-- Wazuh's "Unknown problem somewhere in the system", with the program named -->
+  <rule id="110325" level="2">
+    <if_sid>1002</if_sid>
+    <program_name type="pcre2">\S</program_name>
+    <description>$(program_name): message mentions an error</description>
+  </rule>
+
+  <!-- Stock severities that are too high for what happened -->
+  <rule id="110330" level="3">
+    <if_sid>5104</if_sid>
+    <regex type="pcre2">device veth\w+ entered promiscuous mode</regex>
+    <description>Container network interface attached to a bridge</description>
+  </rule>
+
+  <rule id="110331" level="3">
+    <if_sid>80710</if_sid>
+    <field name="audit.dev" type="pcre2">^veth</field>
+    <description>Audit: container network interface attached to a bridge</description>
+  </rule>
+
+  <rule id="110332" level="3">
+    <if_sid>40101</if_sid>
+    <match type="pcre2">session opened for user nobody\(uid=\d+\) by (nobody)?\(uid=0\)</match>
+    <description>PAM: root started a session as nobody</description>
+  </rule>
+
+  <!-- Ubuntu 25.10 and later ship Rust coreutils, which match rootcheck's generic signatures.
+       Confirm on a host with: dpkg -V rust-coreutils (no output means the files are intact) -->
+  <rule id="110333" level="3">
+    <if_sid>510</if_sid>
+    <match type="pcre2">^Trojaned version of file '/(usr/)?bin/(ls|env|echo|chown|chmod|chgrp|cat|date|md5sum|uname)' detected.*\(Generic\)</match>
+    <description>Rootcheck: coreutils command matches a generic signature (expected with Rust coreutils)</description>
+  </rule>
+
+  <!-- Wazuh calls every AVC event SELinux; Ubuntu and Debian use AppArmor -->
+  <rule id="110334" level="3">
+    <if_sid>80730</if_sid>
+    <match type="pcre2">apparmor="DENIED"</match>
+    <description>AppArmor blocked $(audit.exe) from an action outside its profile</description>
+  </rule>
+
+  <rule id="110335" level="1">
+    <if_sid>80730</if_sid>
+    <match type="pcre2">apparmor="(ALLOWED|STATUS|AUDIT)"</match>
+    <description>AppArmor: allowed action or status change</description>
+  </rule>
+
+  <rule id="110336" level="5">
+    <program_name>^auditd$</program_name>
+    <match type="pcre2">No buffer space available|Audit daemon (is low on|has no) (disk )?space|suspending logging</match>
+    <description>auditd: audit events are being lost</description>
+  </rule>
+</group>

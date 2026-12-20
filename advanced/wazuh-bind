@@ -1,0 +1,29 @@
+{
+  "description": "BIND 9 DNS queries, responses and blocklist hits to ECS - https://github.com/thejaykobe/wazuh-ecs-standardization",
+  "processors": [
+    {
+      "script": {
+        "lang": "painless",
+        "source": "def b = ctx.data?.bind; if (b == null) { return; }\nif (ctx.event == null) { ctx.event = new HashMap(); } Map ev = ctx.event; ev.kind = \"event\"; ev.module = \"bind\"; ev.category = [\"network\"];\nMap dns = new HashMap(); Map q = new HashMap(); Map extra = new HashMap(); String name = b.name; String tail = b.detail; List w = new ArrayList(); StringTokenizer st = new StringTokenizer(tail, \" \"); while (st.hasMoreTokens()) { w.add(st.nextToken()); }\nString flags = null; List resolved = null;\nif (tail.startsWith(\"query: \") && w.size() >= 5) {\n  ev.dataset = \"bind.query\"; ev.action = \"dns-query\"; ev.type = [\"protocol\", \"start\"]; dns.type = \"query\"; name = w.get(1); q.put(\"class\", w.get(2)); q.type = w.get(3); flags = w.get(4);\n} else if (tail.startsWith(\"response: \") && w.size() >= 9) {\n  ev.dataset = \"bind.response\"; ev.action = \"dns-response\"; ev.type = [\"protocol\", \"end\"]; dns.type = \"answer\"; name = w.get(1); q.put(\"class\", w.get(2)); q.type = w.get(3); dns.response_code = w.get(4); ev.outcome = w.get(4) == \"NOERROR\" ? \"success\" : \"failure\"; extra.answers = Integer.parseInt(w.get(5)); flags = w.get(8); int an = w.indexOf(\"answers:\"); if (an > 8) { List al = new ArrayList(); List ips = new ArrayList(); for (int i = an + 1; i < w.size(); i++) { String t = w.get(i); int e = t.indexOf(\"=\"); if (e < 1) { continue; } String ty = t.substring(0, e); String da = t.substring(e + 1); al.add([\"type\": ty, \"data\": da]); if (ty == \"A\" || ty == \"AAAA\") { ips.add(da); } } if (al.size() > 0) { dns.answers = al; } if (ips.size() > 0) { resolved = ips; } }\n} else if (tail.startsWith(\"rpz \")) {\n  ev.dataset = \"bind.rpz\"; ev.action = \"dns-blocked\"; ev.type = [\"protocol\", \"denied\"]; int i = w.indexOf(\"rewrite\"); if (i > 1 && i + 1 < w.size()) { extra.policy = w.get(i - 1); String r = w.get(i + 1); int c = r.lastIndexOf(\"/\"); int t = c > 0 ? r.lastIndexOf(\"/\", c - 1) : -1; if (t > 0) { name = r.substring(0, t); q.type = r.substring(t + 1, c); q.put(\"class\", r.substring(c + 1)); } if (i + 3 < w.size()) { extra.matched = w.get(i + 3); } }\n  if (extra.policy == \"PASSTHRU\") { ev.action = \"dns-allowed\"; ev.type = [\"protocol\", \"allowed\"]; }\n} else { ev.dataset = \"bind.log\"; ev.type = [\"info\"]; }\nq.name = name.toLowerCase(); dns.question = q; ctx.network = [\"protocol\": \"dns\"]; if (flags != null) { ctx.network.transport = flags.contains(\"T\") ? \"tcp\" : \"udp\"; if (flags.startsWith(\"+\")) { dns.header_flags = [\"RD\"]; } }\nctx.dns = dns; if (resolved != null) { ctx.dns.resolved_ip = resolved; } if (extra.size() > 0) { ctx.bind = extra; }\nctx.source = [\"ip\": ctx.data.srcip, \"port\": Long.parseLong(ctx.data.srcport)];\nString f = ctx.full_log; if (f != null) { int h = f.indexOf(\"bind-dns: \"); if (h >= 0) { f = f.substring(h + 10); } ctx.message = f; int z = f.indexOf(\"Z \"); if (z > 18 && z < 32) { if (ctx.bind == null) { ctx.bind = new HashMap(); } ctx.bind.time = f.substring(0, z + 1); } } ctx.remove(\"data\");",
+        "ignore_failure": true
+      }
+    },
+    {
+      "date": {
+        "if": "ctx.bind?.time != null",
+        "field": "bind.time",
+        "target_field": "@timestamp",
+        "formats": [
+          "ISO8601"
+        ],
+        "ignore_failure": true
+      }
+    },
+    {
+      "remove": {
+        "field": "bind.time",
+        "ignore_missing": true
+      }
+    }
+  ]
+}

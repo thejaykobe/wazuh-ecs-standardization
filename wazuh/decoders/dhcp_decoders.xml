@@ -1,0 +1,20 @@
+<!--
+  DHCP requests and leases from dnsmasq, which UniFi consoles use:
+    router-1 dnsmasq-dhcp[1234]: DHCPACK(br10) 10.0.10.5 aa:bb:cc:dd:ee:ff living-room-tv
+    dnsmasq-dhcp[1234]: DHCPDISCOVER(br10) aa:bb:cc:dd:ee:ff
+  UniFi repeats the hostname, so Wazuh finds no program name there: the first decoder covers that,
+  the second covers ordinary dnsmasq hosts. The address and the last field can be empty.
+  Install: /var/ossec/etc/decoders/dhcp_decoders.xml
+-->
+<decoder name="dnsmasq-dhcp">
+  <prematch type="pcre2">^\S+ dnsmasq-dhcp\[\d+\]: DHCP[A-Z]+\(</prematch>
+  <regex type="pcre2">: DHCP([A-Z]+)\(([^)]+)\) ((?:\d+\.){3}\d+|) ?([0-9a-fA-F:]{17}) ?(.*)</regex>
+  <order>dhcp.type,dhcp.interface,dhcp.ip,dhcp.mac,dhcp.extra</order>
+</decoder>
+
+<decoder name="dnsmasq-dhcp">
+  <program_name>^dnsmasq-dhcp$</program_name>
+  <prematch type="pcre2">^DHCP[A-Z]+\(</prematch>
+  <regex type="pcre2">^DHCP([A-Z]+)\(([^)]+)\) ((?:\d+\.){3}\d+|) ?([0-9a-fA-F:]{17}) ?(.*)</regex>
+  <order>dhcp.type,dhcp.interface,dhcp.ip,dhcp.mac,dhcp.extra</order>
+</decoder>

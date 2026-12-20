@@ -1,0 +1,12 @@
+<!--
+  SSH login attempts that Wazuh's stock sshd decoder leaves without an address:
+    Connection closed by authenticating user root 203.0.113.5 port 5718 [preauth]
+    Connection closed by invalid user admin 203.0.113.5 port 5718 [preauth]
+  Install: /var/ossec/etc/decoders/sshd_decoders.xml
+-->
+<decoder name="sshd-closed-preauth">
+  <parent>sshd</parent>
+  <prematch type="pcre2">^Connection closed by (?:authenticating|invalid) user </prematch>
+  <regex type="pcre2">^Connection closed by (?:authenticating|invalid) user (\S*) ([0-9a-fA-F.:]+) port (\d+)</regex>
+  <order>srcuser,srcip,srcport</order>
+</decoder>

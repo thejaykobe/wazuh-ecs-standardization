@@ -1,0 +1,19 @@
+<!--
+  Last resort: a description for events that match no other rule. IDs 110300-110301.
+
+  Wazuh checks rules of the same level in load order, and files load alphabetically. This file
+  must stay last, or it takes events from the other level 1 rules.
+-->
+<group name="baseline,unclassified,">
+
+  <rule id="110300" level="1">
+    <match type="pcre2">.</match>
+    <description>Routine system message from $(hostname)</description>
+  </rule>
+
+  <rule id="110301" level="1">
+    <if_sid>110300</if_sid>
+    <program_name type="pcre2">\S</program_name>
+    <description>$(program_name): routine message</description>
+  </rule>
+</group>

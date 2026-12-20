@@ -1,0 +1,27 @@
+<!--
+  BIND DNS rules. IDs 110290-110299.
+  DNS traffic stays below the alert level (3): searchable in archives, no alerts.
+-->
+<group name="dns,bind,">
+  <rule id="110290" level="0">
+    <decoded_as>bind-dns</decoded_as>
+    <description>DNS: $(bind.name) from $(srcip)</description>
+  </rule>
+
+  <rule id="110293" level="1">
+    <if_sid>110290</if_sid>
+    <description>DNS: $(bind.name) from $(srcip)</description>
+  </rule>
+
+  <rule id="110291" level="2">
+    <if_sid>110290</if_sid>
+    <field name="bind.detail" type="pcre2">^rpz </field>
+    <description>DNS: blocked $(bind.name) for $(srcip)</description>
+  </rule>
+
+  <rule id="110292" level="2">
+    <if_sid>110290</if_sid>
+    <field name="bind.detail" type="pcre2">^response: \S+ \S+ \S+ (SERVFAIL|REFUSED|FORMERR|NOTAUTH) </field>
+    <description>DNS: could not answer $(bind.name) for $(srcip)</description>
+  </rule>
+</group>

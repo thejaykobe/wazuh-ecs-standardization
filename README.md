@@ -6,7 +6,11 @@ Linux:
 - Auditd
 - Snoopy command logging
 - Docker: container activity, container output and the Docker engine
-- Installer for all of these: [`linux/install.sh`](#linux-hosts)
+- macOS: logins, sudo, screen lock, screen sharing and startup items, plus Docker Desktop
+- Ollama: API requests and server messages
+- DNS: BIND 9 requests, responses and blocklist hits
+- DHCP: requests and leases from UniFi consoles and other dnsmasq servers
+- Installers: [`linux/install.sh`](#linux-hosts) and [`macos/install.sh`](#macos)
 
 Windows:
 - Security event logs
@@ -82,6 +86,13 @@ You will basically follow the steps from above, and you'll also need to add the 
 - PUT _ingest/pipeline/wazuh-unifi-firewall
 - PUT _ingest/pipeline/wazuh-unifi-device
 - PUT _ingest/pipeline/wazuh-docker
+- PUT _ingest/pipeline/wazuh-ollama
+- PUT _ingest/pipeline/wazuh-unifi-console
+- PUT _ingest/pipeline/wazuh-macos
+- PUT _ingest/pipeline/wazuh-auth
+- PUT _ingest/pipeline/wazuh-dhcp
+- PUT _ingest/pipeline/wazuh-bind
+- PUT _ingest/pipeline/wazuh-syslog
 
 Add these before the main pipelines, which route to them.
 
@@ -92,7 +103,7 @@ Tested on Wazuh 4.14.11 all-in-one (Wazuh indexer = OpenSearch). The pipelines o
 Repo layout:
 
 - `advanced/filebeat-7.10.2-wazuh-{alerts,archives}-pipeline`: main pipelines, generated from Wazuh's stock 4.14 pipelines (`upstream/wazuh-4.14/`) by `tools/build_pipelines.py`. They route each source to its ECS sub-pipeline. Filebeat's metadata removes (event, host, tags ...) now run *before* the sub-pipelines, so the ECS `event.*`, `host.*` and `tags` those write survive.
-- `advanced/wazuh-*`: per-source ECS sub-pipelines (auditd, windows, wazuh, snoopy, unifi, unifi-firewall, unifi-device, docker)
+- `advanced/wazuh-*`: per-source ECS sub-pipelines (auditd, windows, wazuh, snoopy, unifi, unifi-firewall, unifi-device, docker, ollama, macos, auth, dhcp, bind, unifi-console, and syslog for everything the others don't handle)
 - `ecs-template.json`: legacy index template (order 1) that layers ECS types (ip, long, date ...) for every ECS field the pipelines write on top of Wazuh's stock template. Generated, don't edit by hand.
 - `wazuh/decoders/`, `wazuh/rules/`: Wazuh manager decoders and rules (copy to `/var/ossec/etc/decoders/` and `/var/ossec/etc/rules/`)
 - `linux/install.sh`: sets up auditd, snoopy and Docker logging on Linux hosts
@@ -115,12 +126,18 @@ Rule IDs used:
 | `unifi_device_rules.xml` | 110160-110179 |
 | `linux_rules.xml` | 110200-110229 |
 | `docker_rules.xml` | 110230-110249 |
+| `ollama_rules.xml` | 110250-110269 |
+| `macos_rules.xml` | 110270-110289 |
+| `bind_rules.xml` | 110290-110299 |
+| `baseline_rules.xml` | 110302-110349 |
+| `app_rules.xml` | 110350-110379 |
+| `zz_fallback_rules.xml` | 110300-110301 |
 
 Deploy to the indexer (Dev Tools or curl), in this order:
 
 ```
 PUT _template/wazuh-ecs                                  <- ecs-template.json
-PUT _ingest/pipeline/wazuh-auditd | wazuh-windows | wazuh-wazuh | wazuh-snoopy | wazuh-unifi | wazuh-unifi-firewall | wazuh-unifi-device | wazuh-docker
+PUT _ingest/pipeline/wazuh-auditd | wazuh-windows | wazuh-wazuh | wazuh-snoopy | wazuh-unifi | wazuh-unifi-firewall | wazuh-unifi-device | wazuh-docker | wazuh-ollama | wazuh-macos | wazuh-auth | wazuh-dhcp | wazuh-bind | wazuh-unifi-console | wazuh-syslog
 PUT _ingest/pipeline/filebeat-7.10.2-wazuh-alerts-pipeline
 PUT _ingest/pipeline/filebeat-7.10.2-wazuh-archives-pipeline
 ```
@@ -148,16 +165,20 @@ Archives are much larger than alerts, so add the retention policies below.
 
 ### Retention (ISM) ###
 
-The Wazuh indexer is OpenSearch, which uses Index State Management (ISM) instead of Elastic's ILM. `ism/` has two policies; their `ism_template` attaches them to new daily indices automatically:
+The Wazuh indexer is OpenSearch, which uses Index State Management (ISM) instead of Elastic's ILM. `ism/` has three policies; their `ism_template` attaches them to new daily indices automatically:
 
 - `wazuh-alerts-retention`: deletes `wazuh-alerts-*` indices 30 days after creation
 - `wazuh-archives-retention`: deletes `wazuh-archives-*` indices 7 days after creation
+- `wazuh-internal-retention`: deletes Wazuh's own `wazuh-monitoring-*` and `wazuh-statistics-*` indices 90 days after creation
 
 ```
 PUT  _plugins/_ism/policies/wazuh-alerts-retention     <- ism/wazuh-alerts-retention.json
 PUT  _plugins/_ism/policies/wazuh-archives-retention   <- ism/wazuh-archives-retention.json
+PUT  _plugins/_ism/policies/wazuh-internal-retention   <- ism/wazuh-internal-retention.json
 POST _plugins/_ism/add/wazuh-alerts-*   {"policy_id": "wazuh-alerts-retention"}     # indices that already exist
 POST _plugins/_ism/add/wazuh-archives-* {"policy_id": "wazuh-archives-retention"}
+POST _plugins/_ism/add/wazuh-monitoring-* {"policy_id": "wazuh-internal-retention"}
+POST _plugins/_ism/add/wazuh-statistics-* {"policy_id": "wazuh-internal-retention"}
 ```
 
 ### Linux hosts ###
@@ -208,7 +229,57 @@ On the manager, install `wazuh/decoders/snoopy_decoders.xml` and `wazuh/rules/li
 | `duser` (terminal owner) | `destination.user.name` |
 | `datetime` | `event.created`, `@timestamp` |
 
+SSH, sudo and session events from the journal go through the `wazuh-auth` pipeline:
+
+| SSH, sudo, PAM | ECS |
+|---|---|
+| client address and port | `source.ip`, `source.port` |
+| user, sudo target user | `user.name`, `user.effective.name` |
+| sudo command and folder | `process.command_line`, `process.working_directory` |
+| what happened | `event.action` (for example `ssh-login`, `session-opened`), `event.outcome` |
+
+Also install `wazuh/decoders/sshd_decoders.xml`. Wazuh's stock decoder finds no address in `Connection closed by authenticating user ...`, the usual trace of password guessing against a real account. Rule 110204 alerts on each one, and 110205 (level 10) on eight from one address within five minutes.
+
 Known gap: some of `apt`'s own download helpers log in snoopy's default format, so those events are stored but not split into fields.
+
+### Rule descriptions and severity ###
+
+Wazuh leaves the rule, and so its description, off any event that matches nothing or ends at a level 0 rule. `baseline_rules.xml` and `zz_fallback_rules.xml` give those events one, so every event in archives says what it is.
+
+| Level | Used for | Alert? |
+|---|---|---|
+| 0 | groups only; a level 1 rule below it carries the description | no |
+| 1 | routine: allowed traffic, commands run, DNS and DHCP, service messages | no |
+| 2 | worth a look: messages mentioning an error, failed or blocked DNS lookups | no |
+| 3-4 | normal but notable: logins, connections | yes |
+| 5-7 | changes, blocked traffic, errors | yes |
+| 8-9 | likely problem: rogue access point, failed device, out of memory | yes |
+| 10+ | likely attack or tampering | yes |
+
+Alerts start at `log_alert_level` (3 by default). Keep the `zz_` file name: Wazuh loads rule files alphabetically, and the fallback has to come last. If you filter on events having no rule, note that nearly every event now has one.
+
+### System messages and applications ###
+
+`wazuh-syslog` runs last and takes any event no other pipeline handled, so each one gets at least `message`, `process.name`, `process.pid` and `event.*`. Install `wazuh/decoders/app_decoders.xml` and `wazuh/rules/app_rules.xml` with it.
+
+| Source | ECS | Alerts |
+|---|---|---|
+| Wazuh dashboard requests | `source.ip`, `http.*`, `url.*`, `user_agent.original`, `event.duration` | login (3), failed login (5), eight failed from one address in five minutes (10) |
+| xrdp | `source.ip`, `source.port`, `user.name`, `log.level` | connection (3), failed login (5), repeated failures (10) |
+| Python `logging` output, such as uvicorn | `log.level`, `log.logger`, `message` | `CRITICAL` (5) |
+| AppArmor (journal and audit log) | `file.path`, `process.name`, `rule.name` (the profile), `event.outcome` | denied (3) |
+| systemd, logind, cron | `event.action`, `service.name`, `user.name`, `process.command_line` | no |
+| dpkg | `package.name`, `package.version`, `package.architecture` | Wazuh's own |
+| smartd | `message` | disk errors (10) |
+| Pi-hole, dnsmasq | `message` | could not start (7) |
+| auditd | `message` | audit events lost (5) |
+
+### UniFi detections ###
+
+- Threat detections follow UniFi's risk rating: low is level 6, medium 10, high and critical 12. The signature is in `rule.name`.
+- `event.type` is `allowed` when UniFi only reported the traffic and `denied` when it blocked it.
+- Rule 110149 (level 8) reports a host that tries 30 or more others on remote access, file sharing or database ports within 60 seconds **when the firewall allows it**. It needs logging on your allow policies, and repeats at most once an hour. Network scanners and monitoring tools trigger it too.
+- Rule 110145 (level 10) reports an internal host blocked on 20 or more ports within 60 seconds.
 
 ### Docker ###
 
@@ -229,11 +300,65 @@ On the manager, install `wazuh/decoders/docker_decoders.xml` and `wazuh/rules/do
 | exec command, exit code | `process.command_line`, `process.exit_code`, `event.outcome` |
 | container output | `message`, `log.level` (best guess from the text) |
 | network, volume, image details | `docker.*` |
+| JSON message fields | `docker.<field>`, for example `docker.service`; nested fields join with `_` |
+| client IP and port, method, status, URL, user agent, level in JSON | `source.*`, `http.*`, `url.original`, `user_agent.original`, `log.level` |
 
+- When a container prints a JSON object, each field becomes `docker.<field>` (up to 100), stored as text so that two apps using the same name differently can't get events rejected. `message` keeps the original. A field called `stream` becomes `docker.app_stream`.
+- A `request_body` field, as a proxy in front of an LLM might log, is parsed too: `docker.request_body.model`, `docker.request_body.messages_content` and so on, or `docker.request_body.raw` if it isn't complete JSON. The newest user message goes to `docker.prompt`, which you can search by phrase. Prompts can contain passwords and private text, so limit who can read them.
 - Container output has the container ID but not its name. Match it to the `docker.events` entry with the same `container.id`, or set `"log-opts": {"tag": "{{.Name}}"}` in `/etc/docker/daemon.json`, which applies to containers created after a Docker restart.
 - **Container output can contain secrets and be very large.** Use `--no-container-logs` where that matters.
-- Wazuh normally looks for new log files every 64 seconds and starts at their end, so it would miss each new container's first minute. The installer sets `logcollector.vcheck_files=5`.
+- Wazuh normally looks for new log files every 64 seconds and starts at their end, so it would miss each new container's first minute. The installer sets `logcollector.vcheck_files=5`, so up to the first 5 seconds or so can still be missed.
 - `--uninstall` stops the events service. Container output is still read until you remove its `<localfile>` from `ossec.conf`.
+
+### macOS ###
+
+For a Mac that already has the Wazuh agent. Copy both files over and run the installer from the account that runs Docker and Ollama:
+
+```
+scp macos/install.sh macos/docker-logs.pl USER@MAC:
+sudo bash install.sh                      # on the Mac
+sudo bash install.sh --user NAME          # if another account runs Docker and Ollama
+sudo bash install.sh --no-container-logs  # skip what containers print
+sudo bash install.sh --uninstall
+```
+
+- **macOS log**: replaces Wazuh's default filter, which also sends a lot of framework chatter from `sshd`, with one for SSH logins, sudo, screen lock, privacy permissions, screen sharing and package installs
+- **Startup items**: file monitoring of `LaunchDaemons` and `LaunchAgents`. Changes are found on Wazuh's scheduled scan (every 12 hours by default), not immediately.
+- **Docker Desktop**: it keeps container logs inside its VM, so `docker-logs.pl` runs as a background service under your account, not root, and writes them to `/Library/Logs/wazuh-docker` in the same layout as Docker on Linux. Each file is capped at about 40 MB, and a container's files are deleted a minute after the container. A new container's first lines arrive about 12 seconds late, so that Wazuh has the file open in time to read them. Docker Desktop's own engine logs are not collected.
+- **Ollama**: reads `~/.ollama/logs/server.log`
+- The agent's old settings are saved in `/var/backups/wazuh-macos-<time>` and put back if the agent doesn't start
+
+On the manager, install `macos_rules.xml`, plus the Docker and Ollama decoders and rules. SSH, sudo, screen lock and screen sharing alerts come from Wazuh's stock rules.
+
+| macOS log | ECS |
+|---|---|
+| program, process ID | `process.name`, `process.pid` |
+| user, sudo target user | `user.name`, `user.effective.name` |
+| client address | `source.ip`, `source.port` |
+| sudo command | `process.command_line`, `process.working_directory` |
+| what happened | `event.action` (for example `ssh-login`, `screen-locked`), `event.outcome` |
+
+### Ollama ###
+
+On the manager, install `wazuh/decoders/ollama_decoders.xml` and `wazuh/rules/ollama_rules.xml`. The macOS installer sets up the agent side. **Prompts and answers are not in Ollama's log**, so they aren't collected.
+
+| Ollama | ECS |
+|---|---|
+| client address | `source.ip` |
+| method, path, status | `http.request.method`, `url.path`, `http.response.status_code` |
+| time taken | `event.duration` (nanoseconds) |
+| server message, level | `message`, `log.level` |
+
+| Alert | Level |
+|---|---|
+| Request from an internet address | 12 |
+| Model pulled, created, copied or deleted from another machine | 8 |
+| 10 rejected requests from one address in a minute | 8 |
+| Model changed locally, server errors, first request from a new address | 5 |
+
+- Ollama has no login of its own. If it listens on `0.0.0.0`, anyone who can reach port 11434 can use it and delete models.
+- A request that comes through a proxy shows the proxy's address. Anything that goes through a proxy on the same machine looks local.
+- To cut volume, the installer leaves out the model engine's internal messages and successful status checks from the same machine.
 
 ### UniFi ###
 
@@ -281,7 +406,7 @@ Firewall (iptables LOG) lines, `advanced/wazuh-unifi-firewall`:
 
 | UniFi | ECS |
 |---|---|
-| `DESCR` (firewall policy name) | `rule.description` (replaces the Wazuh rule description for these events) |
+| `DESCR` (firewall policy name) | `rule.description` (replaces the Wazuh rule description for these events). Scan alerts (110145, 110146, 110149) keep their own description, with the policy in `unifi.firewall.policy` |
 | `[SRC_ZONE_DST_ZONE-...]` | `observer.ingress.zone` / `observer.egress.zone` |
 | `IN` / `OUT` | `observer.ingress.interface.name` / `observer.egress.interface.name` |
 | `SRC` / `SPT`, `DST` / `DPT` | `source.ip` / `source.port`, `destination.ip` / `destination.port` |
@@ -304,12 +429,53 @@ Access points and switches, `advanced/wazuh-unifi-device`:
 
 Signal, radio, VAP, anomalies and similar go to `unifi.device.*`. Checked against live logs from U6/U7 access points: client anomalies, DNS timeouts, radio scans. The rules for client connect/disconnect, Wi-Fi auth failures, SSH logins and link changes follow the usual hostapd/dropbear wording but haven't been seen live yet, and no switch logs have been either.
 
+### DNS (BIND 9) ###
+
+BIND must write its `queries`, `rpz` and (9.20+, with `responselog yes;`) `responses` log categories to files, with `print-time iso8601-utc` and `print-category yes`.
+
+Install `wazuh/decoders/bind_decoders.xml` and `wazuh/rules/bind_rules.xml` on the manager. Then have the agent read each file and label its lines, either in the agent's `ossec.conf` or in a group's `agent.conf` on the manager:
+
+```
+<localfile>
+  <log_format>syslog</log_format>
+  <location>/path/to/query.log</location>
+  <out_format>$(timestamp) $(hostname) bind-dns: $(log)</out_format>
+</localfile>
+```
+
+**The `out_format` line is required.** Without it, Wazuh misreads BIND's timestamp and no decoder matches.
+
+| BIND | ECS |
+|---|---|
+| name, type, class | `dns.question.name`, `dns.question.type`, `dns.question.class` |
+| result (`NOERROR`, `NXDOMAIN` ...) | `dns.response_code`, `event.outcome` |
+| client | `source.ip`, `source.port` |
+| request, response, blocked by RPZ | `event.action`: `dns-query`, `dns-response`, `dns-blocked` |
+| number of answers, RPZ action | `bind.answers`, `bind.policy` |
+| answers, if logged | `dns.answers`, `dns.resolved_ip` |
+
+- BIND's own response log says how many answers there were but not what they were. A dnstap build of BIND records them. Append them to each response line as `answers: CNAME=example.com. A=192.0.2.10` and the pipeline fills in `dns.answers` and `dns.resolved_ip`.
+- There are no alerts; everything is searchable in archives.
+- This is a record of every site each device looks up, so limit who can read it.
+
+### DHCP ###
+
+Links IP addresses to devices. UniFi consoles send these lines with their syslog; any other dnsmasq server works too. Install `wazuh/decoders/dhcp_decoders.xml` on the manager. The rules in `baseline_rules.xml` describe each message (refused addresses at level 2), and none raise alerts.
+
+| dnsmasq | ECS |
+|---|---|
+| address, MAC, device name (if sent) | `client.ip`, `client.mac`, `client.domain` |
+| message type | `event.action` (for example `dhcp-ack`), `event.outcome` |
+| reason for a refusal | `event.reason` |
+| interface, server | `observer.ingress.interface.name`, `observer.name` |
+
+To see which device had an address, search for `event.action: dhcp-ack` and the `client.ip`.
+
 ### To Do ###
 
 - Continue to refine existing fields
 - Add more advanced event information
 - UniFi: check switch logs and the Wi-Fi connect, disconnect and login rules against real events
-- UniFi: parse the gateway's other system logs (DHCP, systemd, syslog-ng), which are only stored as raw text
 
 ### Additions not "ECS" ###
 

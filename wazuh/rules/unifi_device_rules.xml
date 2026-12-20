@@ -1,11 +1,16 @@
 <!--
   UniFi access point / switch syslog rules. IDs 110160-110179.
-  Routine radio telemetry stays at level 0: searchable in archives, no alert.
+  Routine radio telemetry stays at level 1: searchable in archives, no alert.
 -->
 <group name="unifi,unifi_device,">
 
   <rule id="110160" level="0">
     <decoded_as>unifi-device</decoded_as>
+    <description>UniFi device: $(unifi.device.process) message</description>
+  </rule>
+
+  <rule id="110170" level="1">
+    <if_sid>110160</if_sid>
     <description>UniFi device: $(unifi.device.process) message</description>
   </rule>
 
@@ -39,7 +44,7 @@
     <group>authentication_failures,</group>
   </rule>
 
-  <!-- Client association tracker; the kernel logs the same event again, which stays at level 0 -->
+  <!-- Client association tracker; the kernel logs the same event again, which stays at level 1 -->
   <rule id="110165" level="3">
     <if_sid>110160</if_sid>
     <field name="unifi.device.process" type="pcre2">^stahtd$</field>
