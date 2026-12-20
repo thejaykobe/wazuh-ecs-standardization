@@ -1,0 +1,11 @@
+<!--
+  BIND DNS rules. IDs 110290-110299.
+  DNS traffic is searchable in archives and raises no alerts. Without this rule, Wazuh's generic
+  rules would match words such as "error" or "failed" inside domain names.
+-->
+<group name="dns,bind,">
+  <rule id="110290" level="0">
+    <decoded_as>bind-dns</decoded_as>
+    <description>DNS: $(bind.name) from $(srcip)</description>
+  </rule>
+</group>

@@ -374,6 +374,13 @@
       }
     },
     {
+      "pipeline": {
+        "if": "ctx.decoder?.name == 'bind-dns'",
+        "name": "wazuh-bind",
+        "ignore_failure": true
+      }
+    },
+    {
       "remove": {
         "field": "full_log",
         "ignore_missing": true,

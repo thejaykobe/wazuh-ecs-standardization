@@ -372,6 +372,13 @@
         "name": "wazuh-dhcp",
         "ignore_failure": true
       }
+    },
+    {
+      "pipeline": {
+        "if": "ctx.decoder?.name == 'bind-dns'",
+        "name": "wazuh-bind",
+        "ignore_failure": true
+      }
     }
   ]
 }

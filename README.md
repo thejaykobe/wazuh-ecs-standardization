@@ -8,6 +8,7 @@ Linux:
 - Docker: container activity, container output and the Docker engine
 - macOS: logins, sudo, screen lock, screen sharing and startup items, plus Docker Desktop
 - Ollama: API requests and server messages
+- DNS: BIND 9 requests, responses and blocklist hits
 - DHCP: requests and leases from UniFi consoles and other dnsmasq servers
 - Installers: [`linux/install.sh`](#linux-hosts) and [`macos/install.sh`](#macos)
 
@@ -89,6 +90,7 @@ You will basically follow the steps from above, and you'll also need to add the 
 - PUT _ingest/pipeline/wazuh-macos
 - PUT _ingest/pipeline/wazuh-auth
 - PUT _ingest/pipeline/wazuh-dhcp
+- PUT _ingest/pipeline/wazuh-bind
 
 Add these before the main pipelines, which route to them.
 
@@ -99,7 +101,7 @@ Tested on Wazuh 4.14.11 all-in-one (Wazuh indexer = OpenSearch). The pipelines o
 Repo layout:
 
 - `advanced/filebeat-7.10.2-wazuh-{alerts,archives}-pipeline`: main pipelines, generated from Wazuh's stock 4.14 pipelines (`upstream/wazuh-4.14/`) by `tools/build_pipelines.py`. They route each source to its ECS sub-pipeline. Filebeat's metadata removes (event, host, tags ...) now run *before* the sub-pipelines, so the ECS `event.*`, `host.*` and `tags` those write survive.
-- `advanced/wazuh-*`: per-source ECS sub-pipelines (auditd, windows, wazuh, snoopy, unifi, unifi-firewall, unifi-device, docker, ollama, macos, auth, dhcp)
+- `advanced/wazuh-*`: per-source ECS sub-pipelines (auditd, windows, wazuh, snoopy, unifi, unifi-firewall, unifi-device, docker, ollama, macos, auth, dhcp, bind)
 - `ecs-template.json`: legacy index template (order 1) that layers ECS types (ip, long, date ...) for every ECS field the pipelines write on top of Wazuh's stock template. Generated, don't edit by hand.
 - `wazuh/decoders/`, `wazuh/rules/`: Wazuh manager decoders and rules (copy to `/var/ossec/etc/decoders/` and `/var/ossec/etc/rules/`)
 - `linux/install.sh`: sets up auditd, snoopy and Docker logging on Linux hosts
@@ -124,12 +126,13 @@ Rule IDs used:
 | `docker_rules.xml` | 110230-110249 |
 | `ollama_rules.xml` | 110250-110269 |
 | `macos_rules.xml` | 110270-110289 |
+| `bind_rules.xml` | 110290-110299 |
 
 Deploy to the indexer (Dev Tools or curl), in this order:
 
 ```
 PUT _template/wazuh-ecs                                  <- ecs-template.json
-PUT _ingest/pipeline/wazuh-auditd | wazuh-windows | wazuh-wazuh | wazuh-snoopy | wazuh-unifi | wazuh-unifi-firewall | wazuh-unifi-device | wazuh-docker | wazuh-ollama | wazuh-macos | wazuh-auth | wazuh-dhcp
+PUT _ingest/pipeline/wazuh-auditd | wazuh-windows | wazuh-wazuh | wazuh-snoopy | wazuh-unifi | wazuh-unifi-firewall | wazuh-unifi-device | wazuh-docker | wazuh-ollama | wazuh-macos | wazuh-auth | wazuh-dhcp | wazuh-bind
 PUT _ingest/pipeline/filebeat-7.10.2-wazuh-alerts-pipeline
 PUT _ingest/pipeline/filebeat-7.10.2-wazuh-archives-pipeline
 ```
@@ -373,6 +376,34 @@ Access points and switches, `advanced/wazuh-unifi-device`:
 | `sta=` / `"mac"` / `[STA: ..]` | `client.mac` |
 
 Signal, radio, VAP, anomalies and similar go to `unifi.device.*`. Checked against live logs from U6/U7 access points: client anomalies, DNS timeouts, radio scans. The rules for client connect/disconnect, Wi-Fi auth failures, SSH logins and link changes follow the usual hostapd/dropbear wording but haven't been seen live yet, and no switch logs have been either.
+
+### DNS (BIND 9) ###
+
+BIND must write its `queries`, `rpz` and (9.20+, with `responselog yes;`) `responses` log categories to files, with `print-time iso8601-utc` and `print-category yes`.
+
+Install `wazuh/decoders/bind_decoders.xml` and `wazuh/rules/bind_rules.xml` on the manager. Then have the agent read each file and label its lines, either in the agent's `ossec.conf` or in a group's `agent.conf` on the manager:
+
+```
+<localfile>
+  <log_format>syslog</log_format>
+  <location>/path/to/query.log</location>
+  <out_format>$(timestamp) $(hostname) bind-dns: $(log)</out_format>
+</localfile>
+```
+
+**The `out_format` line is required.** Without it, Wazuh misreads BIND's timestamp and no decoder matches.
+
+| BIND | ECS |
+|---|---|
+| name, type, class | `dns.question.name`, `dns.question.type`, `dns.question.class` |
+| result (`NOERROR`, `NXDOMAIN` ...) | `dns.response_code`, `event.outcome` |
+| client | `source.ip`, `source.port` |
+| request, response, blocked by RPZ | `event.action`: `dns-query`, `dns-response`, `dns-blocked` |
+| number of answers, RPZ action | `bind.answers`, `bind.policy` |
+
+- BIND's response log has no returned addresses, only how many answers there were.
+- There are no alerts; everything is searchable in archives.
+- This is a record of every site each device looks up, so limit who can read it.
 
 ### DHCP ###
 
