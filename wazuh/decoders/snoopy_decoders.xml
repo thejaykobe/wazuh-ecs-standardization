@@ -1,0 +1,13 @@
+<!--
+  Snoopy command logging, with the message_format set by linux/install.sh
+  Install: /var/ossec/etc/decoders/snoopy_decoders.xml
+-->
+<decoder name="snoopy">
+  <program_name>^snoopy$</program_name>
+</decoder>
+
+<decoder name="snoopy-fields">
+  <parent>snoopy</parent>
+  <regex type="pcre2">snoopy: uid=(\d+) pid=\d+ currentdir=(.*?) suser=(.*?) duser=(.*?) domain=.*? ppid=\d+ cmdline=(.*)</regex>
+  <order>snoopy.uid,snoopy.cwd,snoopy.suser,snoopy.duser,snoopy.command</order>
+</decoder>

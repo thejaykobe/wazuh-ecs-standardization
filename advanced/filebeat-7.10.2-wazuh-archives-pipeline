@@ -330,6 +330,20 @@
         "name": "wazuh-unifi-firewall",
         "ignore_failure": true
       }
+    },
+    {
+      "pipeline": {
+        "if": "ctx.decoder?.name == 'unifi-device'",
+        "name": "wazuh-unifi-device",
+        "ignore_failure": true
+      }
+    },
+    {
+      "pipeline": {
+        "if": "ctx.decoder?.name == 'docker' || ctx.data?.integration == 'docker' || (ctx.location != null && ctx.location.contains('/containers/') && ctx.location.endsWith('-json.log'))",
+        "name": "wazuh-docker",
+        "ignore_failure": true
+      }
     }
   ]
 }

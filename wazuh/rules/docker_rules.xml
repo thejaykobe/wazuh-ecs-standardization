@@ -1,0 +1,30 @@
+<!-- Adjustments to Wazuh's stock Docker rules (87900-87958). IDs 110230-110249. -->
+<group name="docker,">
+
+  <!-- Shell-style health checks log an exec every few seconds. Still searchable in archives. -->
+  <rule id="110230" level="0">
+    <if_sid>87907</if_sid>
+    <field name="docker.Action" type="pcre2">^exec_start: /bin/sh -c </field>
+    <description>Docker: health check style command in $(docker.Actor.Attributes.name)</description>
+  </rule>
+
+  <!-- Stock level is 7 for every exit, including a normal one (0) and docker stop (143) -->
+  <rule id="110231" level="3">
+    <if_sid>87924</if_sid>
+    <field name="docker.Action" type="pcre2">^die$</field>
+    <field name="docker.Actor.Attributes.exitCode" type="pcre2">^(0|143)$</field>
+    <description>Docker: Container $(docker.Actor.Attributes.name) exited normally</description>
+  </rule>
+
+  <rule id="110232" level="8">
+    <if_sid>87900</if_sid>
+    <field name="docker.Action" type="pcre2">^oom$</field>
+    <description>Docker: Container $(docker.Actor.Attributes.name) ran out of memory</description>
+  </rule>
+
+  <rule id="110233" level="7">
+    <if_sid>87900</if_sid>
+    <field name="docker.Action" type="pcre2">^health_status: unhealthy</field>
+    <description>Docker: Container $(docker.Actor.Attributes.name) is unhealthy</description>
+  </rule>
+</group>

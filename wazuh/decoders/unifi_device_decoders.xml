@@ -1,0 +1,28 @@
+<!--
+  UniFi device syslog (access points and switches logging directly, not through the console)
+  https://github.com/thejaykobe/wazuh-ecs-standardization
+
+  Example (the syslog pre-decoder strips "Dec 20 08:36:46 AP-1 "):
+    aabbccddeeff,U6-Pro-8.8.16+20189: mcad[6025]: wireless_agg_stats.log_sta_anomalies(): bssid=... sta=... anomalies=low_phy_rate
+
+  Why these hang off "symantec-av": that stock decoder's prematch is "twelve word characters and
+  a comma", which also matches the "<mac>," every UniFi device line starts with, and stock
+  decoders load first. use_own_name makes the event decode as unifi-device.
+
+  Install: /var/ossec/etc/decoders/unifi_device_decoders.xml
+-->
+
+<decoder name="unifi-device">
+  <parent>symantec-av</parent>
+  <use_own_name>true</use_own_name>
+  <prematch type="pcre2">^[0-9a-f]{12},[^\s:]+-\d+\.\d+\.\d+[^\s:]*: </prematch>
+  <regex type="pcre2">^([0-9a-f]{12}),([^\s:]+?)-(\d+\.\d+\.\d+[^\s:]*): ([^\s:\[]+)(?:\[\d+\])?: (.*)</regex>
+  <order>unifi.device.mac,unifi.device.model,unifi.device.firmware,unifi.device.process,unifi.device.msg</order>
+</decoder>
+
+<!-- Keeps real Symantec AV logs decoding as before (a parent with children no longer runs its own regex) -->
+<decoder name="symantec-av">
+  <parent>symantec-av</parent>
+  <regex>^(\d+),\d+,\d+,(\S+),(\.+),</regex>
+  <order>id, system_name, extra_data</order>
+</decoder>

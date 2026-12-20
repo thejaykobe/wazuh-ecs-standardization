@@ -181,6 +181,18 @@
           }
         }
       },
+      "log": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "type": "keyword",
+            "ignore_above": 1024
+          }
+        }
+      },
+      "message": {
+        "type": "text"
+      },
       "network": {
         "type": "object",
         "properties": {
@@ -291,6 +303,13 @@
       "process": {
         "type": "object",
         "properties": {
+          "args": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "args_count": {
+            "type": "long"
+          },
           "code_signature": {
             "type": "object",
             "properties": {
@@ -314,6 +333,9 @@
           "executable": {
             "type": "keyword",
             "ignore_above": 1024
+          },
+          "exit_code": {
+            "type": "long"
           },
           "hash": {
             "type": "object",
@@ -371,6 +393,10 @@
                 "type": "long"
               }
             }
+          },
+          "working_directory": {
+            "type": "keyword",
+            "ignore_above": 1024
           }
         }
       },
