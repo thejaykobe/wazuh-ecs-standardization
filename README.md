@@ -238,7 +238,7 @@ On the manager, install `wazuh/decoders/docker_decoders.xml` and `wazuh/rules/do
 
 - Container output has the container ID but not its name. Match it to the `docker.events` entry with the same `container.id`, or set `"log-opts": {"tag": "{{.Name}}"}` in `/etc/docker/daemon.json`, which applies to containers created after a Docker restart.
 - **Container output can contain secrets and be very large.** Use `--no-container-logs` where that matters.
-- Wazuh normally looks for new log files every 64 seconds and starts at their end, so it would miss each new container's first minute. The installer sets `logcollector.vcheck_files=5`.
+- Wazuh normally looks for new log files every 64 seconds and starts at their end, so it would miss each new container's first minute. The installer sets `logcollector.vcheck_files=5`, so up to the first 5 seconds or so can still be missed.
 - `--uninstall` stops the events service. Container output is still read until you remove its `<localfile>` from `ossec.conf`.
 
 ### macOS ###
@@ -255,7 +255,7 @@ sudo bash install.sh --uninstall
 
 - **macOS log**: replaces Wazuh's default filter, which also sends a lot of framework chatter from `sshd`, with one for SSH logins, sudo, screen lock, privacy permissions, screen sharing and package installs
 - **Startup items**: file monitoring of `LaunchDaemons` and `LaunchAgents`. Changes are found on Wazuh's scheduled scan (every 12 hours by default), not immediately.
-- **Docker Desktop**: it keeps container logs inside its VM, so `docker-logs.pl` runs as a background service under your account, not root, and writes them to `/Library/Logs/wazuh-docker` in the same layout as Docker on Linux. Each file is capped at about 40 MB, and a container's files are deleted with the container. Docker Desktop's own engine logs are not collected.
+- **Docker Desktop**: it keeps container logs inside its VM, so `docker-logs.pl` runs as a background service under your account, not root, and writes them to `/Library/Logs/wazuh-docker` in the same layout as Docker on Linux. Each file is capped at about 40 MB, and a container's files are deleted a minute after the container. A new container's first lines arrive about 12 seconds late, so that Wazuh has the file open in time to read them. Docker Desktop's own engine logs are not collected.
 - **Ollama**: reads `~/.ollama/logs/server.log`
 - The agent's old settings are saved in `/var/backups/wazuh-macos-<time>` and put back if the agent doesn't start
 
