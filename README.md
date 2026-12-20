@@ -6,7 +6,9 @@ Linux:
 - Auditd
 - Snoopy command logging
 - Docker: container activity, container output and the Docker engine
-- Installer for all of these: [`linux/install.sh`](#linux-hosts)
+- macOS: logins, sudo, screen lock, screen sharing and startup items, plus Docker Desktop
+- Ollama: API requests and server messages
+- Installers: [`linux/install.sh`](#linux-hosts) and [`macos/install.sh`](#macos)
 
 Windows:
 - Security event logs
@@ -82,6 +84,8 @@ You will basically follow the steps from above, and you'll also need to add the 
 - PUT _ingest/pipeline/wazuh-unifi-firewall
 - PUT _ingest/pipeline/wazuh-unifi-device
 - PUT _ingest/pipeline/wazuh-docker
+- PUT _ingest/pipeline/wazuh-ollama
+- PUT _ingest/pipeline/wazuh-macos
 
 Add these before the main pipelines, which route to them.
 
@@ -92,7 +96,7 @@ Tested on Wazuh 4.14.11 all-in-one (Wazuh indexer = OpenSearch). The pipelines o
 Repo layout:
 
 - `advanced/filebeat-7.10.2-wazuh-{alerts,archives}-pipeline`: main pipelines, generated from Wazuh's stock 4.14 pipelines (`upstream/wazuh-4.14/`) by `tools/build_pipelines.py`. They route each source to its ECS sub-pipeline. Filebeat's metadata removes (event, host, tags ...) now run *before* the sub-pipelines, so the ECS `event.*`, `host.*` and `tags` those write survive.
-- `advanced/wazuh-*`: per-source ECS sub-pipelines (auditd, windows, wazuh, snoopy, unifi, unifi-firewall, unifi-device, docker)
+- `advanced/wazuh-*`: per-source ECS sub-pipelines (auditd, windows, wazuh, snoopy, unifi, unifi-firewall, unifi-device, docker, ollama, macos)
 - `ecs-template.json`: legacy index template (order 1) that layers ECS types (ip, long, date ...) for every ECS field the pipelines write on top of Wazuh's stock template. Generated, don't edit by hand.
 - `wazuh/decoders/`, `wazuh/rules/`: Wazuh manager decoders and rules (copy to `/var/ossec/etc/decoders/` and `/var/ossec/etc/rules/`)
 - `linux/install.sh`: sets up auditd, snoopy and Docker logging on Linux hosts
@@ -115,12 +119,14 @@ Rule IDs used:
 | `unifi_device_rules.xml` | 110160-110179 |
 | `linux_rules.xml` | 110200-110229 |
 | `docker_rules.xml` | 110230-110249 |
+| `ollama_rules.xml` | 110250-110269 |
+| `macos_rules.xml` | 110270-110289 |
 
 Deploy to the indexer (Dev Tools or curl), in this order:
 
 ```
 PUT _template/wazuh-ecs                                  <- ecs-template.json
-PUT _ingest/pipeline/wazuh-auditd | wazuh-windows | wazuh-wazuh | wazuh-snoopy | wazuh-unifi | wazuh-unifi-firewall | wazuh-unifi-device | wazuh-docker
+PUT _ingest/pipeline/wazuh-auditd | wazuh-windows | wazuh-wazuh | wazuh-snoopy | wazuh-unifi | wazuh-unifi-firewall | wazuh-unifi-device | wazuh-docker | wazuh-ollama | wazuh-macos
 PUT _ingest/pipeline/filebeat-7.10.2-wazuh-alerts-pipeline
 PUT _ingest/pipeline/filebeat-7.10.2-wazuh-archives-pipeline
 ```
@@ -234,6 +240,56 @@ On the manager, install `wazuh/decoders/docker_decoders.xml` and `wazuh/rules/do
 - **Container output can contain secrets and be very large.** Use `--no-container-logs` where that matters.
 - Wazuh normally looks for new log files every 64 seconds and starts at their end, so it would miss each new container's first minute. The installer sets `logcollector.vcheck_files=5`.
 - `--uninstall` stops the events service. Container output is still read until you remove its `<localfile>` from `ossec.conf`.
+
+### macOS ###
+
+For a Mac that already has the Wazuh agent. Copy both files over and run the installer from the account that runs Docker and Ollama:
+
+```
+scp macos/install.sh macos/docker-logs.pl USER@MAC:
+sudo bash install.sh                      # on the Mac
+sudo bash install.sh --user NAME          # if another account runs Docker and Ollama
+sudo bash install.sh --no-container-logs  # skip what containers print
+sudo bash install.sh --uninstall
+```
+
+- **macOS log**: replaces Wazuh's default filter, which also sends a lot of framework chatter from `sshd`, with one for SSH logins, sudo, screen lock, privacy permissions, screen sharing and package installs
+- **Startup items**: file monitoring of `LaunchDaemons` and `LaunchAgents`. Changes are found on Wazuh's scheduled scan (every 12 hours by default), not immediately.
+- **Docker Desktop**: it keeps container logs inside its VM, so `docker-logs.pl` runs as a background service under your account, not root, and writes them to `/Library/Logs/wazuh-docker` in the same layout as Docker on Linux. Each file is capped at about 40 MB, and a container's files are deleted with the container. Docker Desktop's own engine logs are not collected.
+- **Ollama**: reads `~/.ollama/logs/server.log`
+- The agent's old settings are saved in `/var/backups/wazuh-macos-<time>` and put back if the agent doesn't start
+
+On the manager, install `macos_rules.xml`, plus the Docker and Ollama decoders and rules. SSH, sudo, screen lock and screen sharing alerts come from Wazuh's stock rules.
+
+| macOS log | ECS |
+|---|---|
+| program, process ID | `process.name`, `process.pid` |
+| user, sudo target user | `user.name`, `user.effective.name` |
+| client address | `source.ip`, `source.port` |
+| sudo command | `process.command_line`, `process.working_directory` |
+| what happened | `event.action` (for example `ssh-login`, `screen-locked`), `event.outcome` |
+
+### Ollama ###
+
+On the manager, install `wazuh/decoders/ollama_decoders.xml` and `wazuh/rules/ollama_rules.xml`. The macOS installer sets up the agent side. **Prompts and answers are not in Ollama's log**, so they aren't collected.
+
+| Ollama | ECS |
+|---|---|
+| client address | `source.ip` |
+| method, path, status | `http.request.method`, `url.path`, `http.response.status_code` |
+| time taken | `event.duration` (nanoseconds) |
+| server message, level | `message`, `log.level` |
+
+| Alert | Level |
+|---|---|
+| Request from an internet address | 12 |
+| Model pulled, created, copied or deleted from another machine | 8 |
+| 10 rejected requests from one address in a minute | 8 |
+| Model changed locally, server errors, first request from a new address | 5 |
+
+- Ollama has no login of its own. If it listens on `0.0.0.0`, anyone who can reach port 11434 can use it and delete models.
+- A request that comes through a proxy shows the proxy's address. Anything that goes through a proxy on the same machine looks local.
+- To cut volume, the installer leaves out the model engine's internal messages and successful status checks from the same machine.
 
 ### UniFi ###
 

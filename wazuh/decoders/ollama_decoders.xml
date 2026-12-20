@@ -1,0 +1,19 @@
+<!--
+  Ollama server log (~/.ollama/logs/server.log)
+    [GIN] 2026/12/20 - 10:05:50 | 200 |  46.375µs |  10.0.0.5 | POST     "/api/generate"
+    time=2026-12-20T03:26:36.866-06:00 level=WARN source=server.go:177 msg="..."
+  Prompts and answers are not in this log.
+  Install: /var/ossec/etc/decoders/ollama_decoders.xml
+-->
+<decoder name="ollama-access">
+  <prematch type="pcre2">^\[GIN\] \d{4}/\d\d/\d\d - \d\d:\d\d:\d\d \|</prematch>
+  <regex type="pcre2">\|\s*(\d{3})\s*\|\s*(\S+)\s*\|\s*(\S+)\s*\|\s*([A-Z]+)\s+"([^"]*)"</regex>
+  <order>ollama.status,ollama.duration,srcip,ollama.method,ollama.path</order>
+  <fts>name, srcip</fts>
+</decoder>
+
+<decoder name="ollama-log">
+  <prematch type="pcre2">^time=\S+ level=[A-Z]+ source=\S+\.go:\d+ msg=</prematch>
+  <regex type="pcre2">level=([A-Z]+) source=(\S+) msg=(?|"((?:[^"\\]|\\.)*)"|(\S+))</regex>
+  <order>ollama.level,ollama.source,ollama.message</order>
+</decoder>

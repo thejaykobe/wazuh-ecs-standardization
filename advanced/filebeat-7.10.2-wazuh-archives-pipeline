@@ -344,6 +344,20 @@
         "name": "wazuh-docker",
         "ignore_failure": true
       }
+    },
+    {
+      "pipeline": {
+        "if": "ctx.decoder?.name == 'ollama-access' || ctx.decoder?.name == 'ollama-log' || (ctx.location != null && ctx.location.contains('/.ollama/logs/'))",
+        "name": "wazuh-ollama",
+        "ignore_failure": true
+      }
+    },
+    {
+      "pipeline": {
+        "if": "ctx.location == 'macos'",
+        "name": "wazuh-macos",
+        "ignore_failure": true
+      }
     }
   ]
 }

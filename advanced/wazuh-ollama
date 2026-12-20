@@ -1,0 +1,29 @@
+{
+  "description": "Ollama server log to ECS - https://github.com/thejaykobe/wazuh-ecs-standardization",
+  "processors": [
+    {
+      "script": {
+        "lang": "painless",
+        "source": "double num(String s) { return Double.parseDouble(s); }\nif (ctx.event == null) { ctx.event = new HashMap(); } ctx.event.kind = \"event\"; ctx.event.module = \"ollama\";\ndef o = ctx.data?.ollama; String dec = ctx.decoder?.name;\nif (dec == \"ollama-access\" && o != null) {\n  ctx.event.dataset = \"ollama.access\"; ctx.event.category = [\"web\"]; ctx.event.type = [\"access\"]; ctx.event.action = o.method + \" \" + o.path;\n  if (ctx.http == null) { ctx.http = new HashMap(); } ctx.http.request = [\"method\": o.method]; long code = Long.parseLong(o.status); ctx.http.response = [\"status_code\": code]; ctx.event.outcome = code < 400 ? \"success\" : \"failure\";\n  ctx.url = [\"path\": o.path];\n  String ip = ctx.data.srcip; if (ip != null) { ctx.source = [\"ip\": ip]; }\n  String t = o.duration; double ns = 0; int m = t.indexOf(\"m\"); int h = t.indexOf(\"h\");\n  if (h > 0) { ns += num(t.substring(0, h)) * 3600000000000.0; t = t.substring(h + 1); m = t.indexOf(\"m\"); }\n  if (m > 0 && !t.endsWith(\"ms\")) { ns += num(t.substring(0, m)) * 60000000000.0; t = t.substring(m + 1); }\n  if (t.endsWith(\"ms\")) { ns += num(t.substring(0, t.length() - 2)) * 1000000.0; } else if (t.endsWith(\"ns\")) { ns += num(t.substring(0, t.length() - 2)); } else if (t.endsWith(\"s\")) { int e = t.length() - 1; double f = 1000000000.0; if (e > 0 && !Character.isDigit(t.charAt(e - 1))) { while (e > 0 && !Character.isDigit(t.charAt(e - 1))) { e--; } f = 1000.0; } if (e > 0) { ns += num(t.substring(0, e)) * f; } }\n  ctx.event.duration = (long) ns; ctx.remove(\"data\");\n} else {\n  ctx.event.dataset = \"ollama.server\";\n  if (o != null) { ctx.log = [\"level\": o.level.toLowerCase(), \"logger\": o.source]; ctx.message = o.message; ctx.remove(\"data\"); String f = ctx.full_log; if (f != null && f.startsWith(\"time=\")) { int e = f.indexOf(\" \"); if (e > 5) { ctx.ollama = [\"time\": f.substring(5, e)]; } } } else if (ctx.full_log != null) { ctx.message = ctx.full_log; }\n}",
+        "ignore_failure": true
+      }
+    },
+    {
+      "date": {
+        "if": "ctx.ollama?.time != null",
+        "field": "ollama.time",
+        "target_field": "@timestamp",
+        "formats": [
+          "ISO8601"
+        ],
+        "ignore_failure": true
+      }
+    },
+    {
+      "remove": {
+        "field": "ollama",
+        "ignore_missing": true
+      }
+    }
+  ]
+}

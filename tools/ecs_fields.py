@@ -29,7 +29,7 @@ PIPELINES = [ROOT / "ingest-template.json", *sorted((ROOT / "advanced").glob("*"
 CUSTOM_PREFIXES = (
     "data.", "rule.", "decoder.", "predecoder.", "manager.", "agent.", "cluster.", "syscheck.",
     "GeoLocation", "location", "full_log", "previous_output", "previous_log", "timestamp", "id",
-    "input.", "docker.", "unifi.", "unifi_kv", "tags",
+    "input.", "docker.", "ollama.", "macos.", "unifi.", "unifi_kv", "tags",
     "winlog.",  # not core ECS, but the namespace Elastic's own Windows integrations use
 )
 

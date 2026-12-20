@@ -1,0 +1,18 @@
+<!--
+  macOS rules. IDs 110270-110289. Logins, sudo, screen lock and screen sharing use Wazuh's stock rules.
+-->
+<group name="macos,">
+
+  <rule id="110270" level="8">
+    <if_group>syscheck</if_group>
+    <field name="file" type="pcre2">^(/Users/[^/]+)?/Library/Launch(Daemons|Agents)/</field>
+    <description>macOS: startup item added, changed or removed: $(file)</description>
+    <mitre><id>T1543.001</id><id>T1543.004</id></mitre>
+  </rule>
+
+  <rule id="110271" level="3">
+    <program_name>^installd$</program_name>
+    <match>Installed "</match>
+    <description>macOS: software installed</description>
+  </rule>
+</group>

@@ -1,0 +1,29 @@
+{
+  "description": "macOS unified log to ECS - https://github.com/thejaykobe/wazuh-ecs-standardization",
+  "processors": [
+    {
+      "script": {
+        "lang": "painless",
+        "source": "String word(String s, String k) { int i = s.indexOf(k); if (i < 0) { return null; } int b = i + k.length(); int e = s.indexOf(\" \", b); return e < 0 ? s.substring(b) : s.substring(b, e); }\nif (ctx.event == null) { ctx.event = new HashMap(); } Map ev = ctx.event; ev.kind = \"event\"; ev.module = \"macos\"; ev.dataset = \"macos.log\";\nString prog = ctx.predecoder?.program_name; String f = ctx.full_log; if (f == null) { return; }\nString m = f; int c = f.indexOf(\"]: \"); if (c > 0) { m = f.substring(c + 3); int b = f.lastIndexOf(\"[\", c); if (ctx.process == null) { ctx.process = new HashMap(); } if (b > 0) { ctx.process.pid = Long.parseLong(f.substring(b + 1, c)); } }\nif (prog != null) { if (ctx.process == null) { ctx.process = new HashMap(); } ctx.process.name = prog; } ctx.message = m;\nint z = f.indexOf(\" \"); if (z == 10 && f.length() > 31) { ctx.macos = [\"time\": f.substring(0, 31)]; }\nif (prog != null && prog.startsWith(\"sshd\")) {\n  ev.category = [\"authentication\"]; String ip = word(m, \" from \"); String port = word(m, \" port \"); String user = null;\n  if (m.startsWith(\"Accepted \")) { ev.action = \"ssh-login\"; ev.outcome = \"success\"; ev.type = [\"start\"]; user = word(m, \" for \"); } else if (m.startsWith(\"Failed \")) { ev.action = \"ssh-login\"; ev.outcome = \"failure\"; ev.type = [\"start\"]; user = word(m, \" for invalid user \"); if (user == null) { user = word(m, \" for \"); } } else if (m.startsWith(\"Invalid user \")) { ev.action = \"ssh-login\"; ev.outcome = \"failure\"; ev.type = [\"start\"]; user = word(m, \"Invalid user \"); } else if (m.startsWith(\"Disconnected from \")) { ev.action = \"ssh-logout\"; ev.type = [\"end\"]; user = word(m, \" user \"); int p = m.indexOf(\" port \"); if (p > 0) { String h = m.substring(0, p); ip = h.substring(h.lastIndexOf(\" \") + 1); } }\n  if (user != null) { ctx.user = [\"name\": user]; }\n  if (ip != null && (ip.indexOf(\".\") > 0 || ip.indexOf(\":\") >= 0)) { ctx.source = [\"ip\": ip]; if (port != null) { ctx.source.port = Long.parseLong(port); } }\n} else if (prog == \"sudo\") {\n  ev.category = [\"process\"]; ev.type = [\"start\"]; ev.action = \"sudo\"; String t = m.trim(); int s = t.indexOf(\" : \"); if (s > 0) { ctx.user = [\"name\": t.substring(0, s).trim()]; } String eff = word(t, \"USER=\"); if (eff != null && ctx.user != null) { ctx.user.effective = [\"name\": eff]; }\n  int k = t.indexOf(\"COMMAND=\"); if (k > 0) { ctx.process.command_line = t.substring(k + 8); } String wd = word(t, \"PWD=\"); if (wd != null) { ctx.process.working_directory = wd; } ev.outcome = s > 0 && !t.substring(s + 3).startsWith(\"TTY=\") && !t.substring(s + 3).startsWith(\"PWD=\") ? \"failure\" : \"success\";\n} else if (prog == \"loginwindow\" || prog == \"sessionlogoutd\") {\n  ev.category = [\"session\"]; if (m.contains(\"screenIsUnlocked\")) { ev.action = \"screen-unlocked\"; ev.type = [\"start\"]; } else if (m.contains(\"screenIsLocked\")) { ev.action = \"screen-locked\"; ev.type = [\"end\"]; } else if (m.contains(\"sessionDidLogin\")) { ev.action = \"login\"; ev.type = [\"start\"]; } else { ev.action = \"logout\"; ev.type = [\"end\"]; } if (ctx.data?.userID != null) { ctx.user = [\"id\": ctx.data.userID]; }\n} else if (prog == \"screensharingd\") {\n  ev.category = [\"authentication\"]; ev.type = [\"start\"]; ev.action = \"screen-sharing-login\"; ev.outcome = m.toUpperCase().contains(\"SUCCEEDED\") ? \"success\" : \"failure\"; if (ctx.data?.ip_address != null) { ctx.source = [\"ip\": ctx.data.ip_address]; } if (ctx.data?.dstuser != null) { ctx.user = [\"name\": ctx.data.dstuser]; }\n} else if (prog == \"tccd\") { ev.category = [\"configuration\"]; ev.type = [\"change\"]; ev.action = \"privacy-permission-changed\"; } else if (prog == \"installd\") { ev.category = [\"package\"]; ev.type = [\"installation\"]; ev.action = \"software-installed\"; }",
+        "ignore_failure": true
+      }
+    },
+    {
+      "date": {
+        "if": "ctx.macos?.time != null",
+        "field": "macos.time",
+        "target_field": "@timestamp",
+        "formats": [
+          "yyyy-MM-dd HH:mm:ss.SSSSSSXX"
+        ],
+        "ignore_failure": true
+      }
+    },
+    {
+      "remove": {
+        "field": "macos",
+        "ignore_missing": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+<!--
+  Ollama rules. IDs 110250-110269. Normal requests are only searchable in archives.
+  Ollama has no login of its own, so who can reach it is what matters.
+-->
+<group name="ollama,">
+
+  <rule id="110250" level="0">
+    <decoded_as>ollama-access</decoded_as>
+    <description>Ollama: $(ollama.method) $(ollama.path) from $(srcip)</description>
+  </rule>
+
+  <rule id="110251" level="12">
+    <if_sid>110250</if_sid>
+    <regex type="pcre2">\| +(?!127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|::1 |f[cd][0-9a-f]{2}:|fe80:)[0-9a-f.:]+ +\| +[A-Z]+ +"</regex>
+    <description>Ollama: request from the internet ($(srcip)): $(ollama.method) $(ollama.path)</description>
+    <mitre><id>T1190</id></mitre>
+  </rule>
+
+  <rule id="110252" level="5">
+    <if_sid>110250</if_sid>
+    <regex type="pcre2">(POST|DELETE) +"/api/(pull|push|create|copy|delete|blobs)\b</regex>
+    <description>Ollama: model changed from $(srcip): $(ollama.method) $(ollama.path)</description>
+  </rule>
+
+  <rule id="110253" level="8">
+    <if_sid>110252</if_sid>
+    <regex type="pcre2">\| +(?!127\.|::1 )[0-9a-f.:]+ +\| +[A-Z]+ +"</regex>
+    <description>Ollama: model changed from another machine ($(srcip)): $(ollama.method) $(ollama.path)</description>
+  </rule>
+
+  <rule id="110254" level="5">
+    <if_sid>110250</if_sid>
+    <field name="ollama.status" type="pcre2">^5</field>
+    <description>Ollama: server error $(ollama.status) on $(ollama.path) from $(srcip)</description>
+  </rule>
+
+  <rule id="110255" level="3">
+    <if_sid>110250</if_sid>
+    <field name="ollama.status" type="pcre2">^4</field>
+    <regex type="pcre2">\| +(?!127\.|::1 )[0-9a-f.:]+ +\| +[A-Z]+ +"</regex>
+    <description>Ollama: rejected request $(ollama.status) on $(ollama.path) from $(srcip)</description>
+  </rule>
+
+  <rule id="110256" level="8" frequency="10" timeframe="60">
+    <if_matched_sid>110255</if_matched_sid>
+    <same_srcip />
+    <description>Ollama: many rejected requests from $(srcip), possible probing</description>
+    <mitre><id>T1595</id></mitre>
+  </rule>
+
+  <rule id="110257" level="5">
+    <if_sid>110250</if_sid>
+    <regex type="pcre2">\| +(?!127\.|::1 )[0-9a-f.:]+ +\| +[A-Z]+ +"</regex>
+    <if_fts />
+    <description>Ollama: first request seen from $(srcip)</description>
+  </rule>
+
+  <rule id="110260" level="0">
+    <decoded_as>ollama-log</decoded_as>
+    <description>Ollama: $(ollama.message)</description>
+  </rule>
+
+  <rule id="110261" level="3">
+    <if_sid>110260</if_sid>
+    <field name="ollama.level" type="pcre2">^WARN$</field>
+    <description>Ollama warning: $(ollama.message)</description>
+  </rule>
+
+  <rule id="110262" level="5">
+    <if_sid>110260</if_sid>
+    <field name="ollama.level" type="pcre2">^(ERROR|FATAL)$</field>
+    <description>Ollama error: $(ollama.message)</description>
+  </rule>
+</group>

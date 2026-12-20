@@ -32,6 +32,9 @@ SUB_PIPELINES = [
     ("ctx.decoder?.name == 'unifi-device'", "wazuh-unifi-device"),
     ("ctx.decoder?.name == 'docker' || ctx.data?.integration == 'docker' || "
      "(ctx.location != null && ctx.location.contains('/containers/') && ctx.location.endsWith('-json.log'))", "wazuh-docker"),
+    ("ctx.decoder?.name == 'ollama-access' || ctx.decoder?.name == 'ollama-log' || "
+     "(ctx.location != null && ctx.location.contains('/.ollama/logs/'))", "wazuh-ollama"),
+    ("ctx.location == 'macos'", "wazuh-macos"),
 ]
 
 
