@@ -20,11 +20,11 @@ Network:
 
 ### NOTE ###
 
-- Auditd was enabled on a test host and the audit.rules are enabled from Neo23x0 -> https://github.com/Neo23x0/auditd
+- Auditd was first tested with the full audit.rules from Neo23x0; `linux/install.sh` uses a quieter subset -> https://github.com/Neo23x0/auditd
 
 - Sysmon was enabled with the sysmon.xml file from olafhartong using the "verbose-sysmonconfig-excludes-only" -> https://github.com/olafhartong/sysmon-modular
 
-- Snoopy uses `linux/snoopy.ini`. Never set `output = syslog`: snoopy warns it can hang a systemd host at boot. Use `devlog`. `linux/install.sh` sets up both auditd and snoopy, see [Linux hosts](#linux-hosts).
+- Snoopy uses the `snoopy.ini` built into `linux/install.sh`. Never set `output = syslog`: snoopy warns it can hang a systemd host at boot. Use `devlog`. `linux/install.sh` sets up both auditd and snoopy, see [Linux hosts](#linux-hosts).
 
 Snoopy can be found here ---> https://github.com/a2o/snoopy
 
@@ -118,22 +118,25 @@ POST _plugins/_ism/add/wazuh-archives-* {"policy_id": "wazuh-archives-retention"
 
 ### Linux hosts ###
 
-`linux/install.sh` sets up auditd and snoopy on a Debian/Ubuntu host that already has a Wazuh agent or manager:
+`linux/install.sh` sets up auditd and snoopy on a Debian, Ubuntu or Proxmox host that already has a Wazuh agent or manager. It's one self-contained file, so copy it over and run it:
 
 ```
-sudo linux/install.sh                # both
-sudo linux/install.sh --no-snoopy    # auditd only
+sudo bash install.sh                  # auditd + snoopy (Proxmox hosts: auditd only)
+sudo bash install.sh --no-snoopy      # auditd only
+sudo bash install.sh --with-snoopy    # include snoopy on a Proxmox host too
+sudo bash install.sh --replace-rules  # replace audit rules the host already has (backed up)
+sudo bash install.sh --uninstall      # turn both off again
 ```
 
-- **auditd**: the Neo23x0 rules, pinned to a reviewed commit and checksum, plus `10-wazuh-exclusions.rules`, which skips the socket noise from Wazuh's own scanner (it was over 95% of the volume)
-- **snoopy**: tested on a single process before it's added to `/etc/ld.so.preload`
-- adds the audit log and journal to `ossec.conf` if missing (backup kept), then restarts Wazuh
+- **auditd**: about 45 rules using Neo23x0 key names: commands run in login sessions, and changes to accounts, sudo, SSH, cron, systemd, kernel modules, DNS configs and auditing itself. The full Neo23x0 socket rules are left out because they were over 80% of the volume. A host that already has audit rules keeps them unless you pass `--replace-rules`.
+- **snoopy**: tested on a single process before it's added to `/etc/ld.so.preload`, and rolled back if a basic command fails
+- **Wazuh**: reads the audit log and the journal (SSH logins, sudo, snoopy); the agent or manager restarts only if that changed
+- Replaced files are saved in `/var/backups/wazuh-linux-<time>`
 
 Before rolling it out:
 
 - Both record full command lines, **including passwords typed as arguments**.
 - snoopy loads into every process on the host. Try a staging host first.
-- To undo: remove the snoopy line from `/etc/ld.so.preload`; delete the two files from `/etc/audit/rules.d/` and run `augenrules --load`.
 
 On the manager, install `wazuh/decoders/snoopy_decoders.xml` and `wazuh/rules/linux_rules.xml` (rule IDs 110200-110229). Every command is searchable in archives; alerts are limited to likely reverse shells, downloads piped to a shell, tampering with logging, and changes to sensitive files.
 

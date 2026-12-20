@@ -1,5 +1,5 @@
 <!--
-  Snoopy command logging, with the message_format in linux/snoopy.ini
+  Snoopy command logging, with the message_format set by linux/install.sh
   Install: /var/ossec/etc/decoders/snoopy_decoders.xml
 -->
 <decoder name="snoopy">
