@@ -339,6 +339,13 @@
       }
     },
     {
+      "pipeline": {
+        "if": "ctx.decoder?.name == 'docker' || ctx.data?.integration == 'docker' || (ctx.location != null && ctx.location.contains('/containers/') && ctx.location.endsWith('-json.log'))",
+        "name": "wazuh-docker",
+        "ignore_failure": true
+      }
+    },
+    {
       "remove": {
         "field": "full_log",
         "ignore_missing": true,

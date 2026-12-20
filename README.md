@@ -5,7 +5,8 @@ The purpose of this project is to remap the Wazuh data model to align as much as
 Linux:
 - Auditd
 - Snoopy command logging
-- Installer for both: [`linux/install.sh`](#linux-hosts)
+- Docker: container activity, container output and the Docker engine
+- Installer for all of these: [`linux/install.sh`](#linux-hosts)
 
 Windows:
 - Security event logs
@@ -80,6 +81,7 @@ You will basically follow the steps from above, and you'll also need to add the 
 - PUT _ingest/pipeline/wazuh-unifi
 - PUT _ingest/pipeline/wazuh-unifi-firewall
 - PUT _ingest/pipeline/wazuh-unifi-device
+- PUT _ingest/pipeline/wazuh-docker
 
 Add these before the main pipelines, which route to them.
 
@@ -90,10 +92,10 @@ Tested on Wazuh 4.14.11 all-in-one (Wazuh indexer = OpenSearch). The pipelines o
 Repo layout:
 
 - `advanced/filebeat-7.10.2-wazuh-{alerts,archives}-pipeline`: main pipelines, generated from Wazuh's stock 4.14 pipelines (`upstream/wazuh-4.14/`) by `tools/build_pipelines.py`. They route each source to its ECS sub-pipeline. Filebeat's metadata removes (event, host, tags ...) now run *before* the sub-pipelines, so the ECS `event.*`, `host.*` and `tags` those write survive.
-- `advanced/wazuh-*`: per-source ECS sub-pipelines (auditd, windows, wazuh, snoopy, unifi, unifi-firewall, unifi-device)
+- `advanced/wazuh-*`: per-source ECS sub-pipelines (auditd, windows, wazuh, snoopy, unifi, unifi-firewall, unifi-device, docker)
 - `ecs-template.json`: legacy index template (order 1) that layers ECS types (ip, long, date ...) for every ECS field the pipelines write on top of Wazuh's stock template. Generated, don't edit by hand.
 - `wazuh/decoders/`, `wazuh/rules/`: Wazuh manager decoders and rules (copy to `/var/ossec/etc/decoders/` and `/var/ossec/etc/rules/`)
-- `linux/install.sh`: sets up auditd and snoopy on Linux hosts
+- `linux/install.sh`: sets up auditd, snoopy and Docker logging on Linux hosts
 - `ism/`: retention policies
 - `ingest-template.json`, `wazuh-template.json`: the single-file versions for the Easy Deployment steps
 - `tools/ecs_fields.py`: ECS tooling, with `fields.csv` from https://github.com/elastic/ecs/blob/main/generated/csv/fields.csv as the source of truth
@@ -112,12 +114,13 @@ Rule IDs used:
 | `unifi_rules.xml` | 110000-110159 |
 | `unifi_device_rules.xml` | 110160-110179 |
 | `linux_rules.xml` | 110200-110229 |
+| `docker_rules.xml` | 110230-110249 |
 
 Deploy to the indexer (Dev Tools or curl), in this order:
 
 ```
 PUT _template/wazuh-ecs                                  <- ecs-template.json
-PUT _ingest/pipeline/wazuh-auditd | wazuh-windows | wazuh-wazuh | wazuh-snoopy | wazuh-unifi | wazuh-unifi-firewall | wazuh-unifi-device
+PUT _ingest/pipeline/wazuh-auditd | wazuh-windows | wazuh-wazuh | wazuh-snoopy | wazuh-unifi | wazuh-unifi-firewall | wazuh-unifi-device | wazuh-docker
 PUT _ingest/pipeline/filebeat-7.10.2-wazuh-alerts-pipeline
 PUT _ingest/pipeline/filebeat-7.10.2-wazuh-archives-pipeline
 ```
@@ -166,7 +169,8 @@ sudo bash install.sh                  # auditd + snoopy (Proxmox hosts: auditd o
 sudo bash install.sh --no-snoopy      # auditd only
 sudo bash install.sh --with-snoopy    # include snoopy on a Proxmox host too
 sudo bash install.sh --replace-rules  # replace audit rules the host already has (backed up)
-sudo bash install.sh --uninstall      # turn both off again
+sudo bash install.sh --no-container-logs  # on a Docker host, skip what containers print
+sudo bash install.sh --uninstall      # turn everything off again
 ```
 
 Use `bash`, not `sh`: on Debian and Ubuntu `sh` stops with `Illegal option -o pipefail`.
@@ -205,6 +209,31 @@ On the manager, install `wazuh/decoders/snoopy_decoders.xml` and `wazuh/rules/li
 | `datetime` | `event.created`, `@timestamp` |
 
 Known gap: some of `apt`'s own download helpers log in snoopy's default format, so those events are stored but not split into fields.
+
+### Docker ###
+
+On a host with Docker running, `linux/install.sh` also collects:
+
+| Source | How | `event.dataset` |
+|---|---|---|
+| Container activity (start, stop, exec, pull ...) | `docker-events.service` streams `docker events` to the journal | `docker.events` |
+| Container output | Wazuh reads `<docker root>/containers/*/*-json.log` (the default `json-file` log driver) | `docker.container` |
+| Docker engine | the journal | `docker.daemon` |
+
+On the manager, install `wazuh/decoders/docker_decoders.xml` and `wazuh/rules/docker_rules.xml`. The decoder feeds Wazuh's stock Docker rules (87900-87958). The extra rules quiet shell-style health checks and normal exits, and add out-of-memory and unhealthy containers.
+
+| Docker | ECS |
+|---|---|
+| container ID / name / image | `container.id` / `container.name` / `container.image.name`, `container.image.tag` |
+| type and action | `event.action` (for example `container-start`) |
+| exec command, exit code | `process.command_line`, `process.exit_code`, `event.outcome` |
+| container output | `message`, `log.level` (best guess from the text) |
+| network, volume, image details | `docker.*` |
+
+- Container output has the container ID but not its name. Match it to the `docker.events` entry with the same `container.id`, or set `"log-opts": {"tag": "{{.Name}}"}` in `/etc/docker/daemon.json`, which applies to containers created after a Docker restart.
+- **Container output can contain secrets and be very large.** Use `--no-container-logs` where that matters.
+- Wazuh normally looks for new log files every 64 seconds and starts at their end, so it would miss each new container's first minute. The installer sets `logcollector.vcheck_files=5`.
+- `--uninstall` stops the events service. Container output is still read until you remove its `<localfile>` from `ossec.conf`.
 
 ### UniFi ###
 

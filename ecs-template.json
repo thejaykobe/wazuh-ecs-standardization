@@ -181,6 +181,15 @@
           }
         }
       },
+      "log": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "type": "keyword",
+            "ignore_above": 1024
+          }
+        }
+      },
       "message": {
         "type": "text"
       },
@@ -324,6 +333,9 @@
           "executable": {
             "type": "keyword",
             "ignore_above": 1024
+          },
+          "exit_code": {
+            "type": "long"
           },
           "hash": {
             "type": "object",

@@ -1,0 +1,12 @@
+<!--
+  Docker events, streamed to the journal by docker-events.service (linux/install.sh):
+    docker-events[123]: {"integration":"docker","docker":{"Type":"container","Action":"start",...}}
+
+  Named "json" on purpose: Wazuh's stock Docker rules (87900-87958) need decoded_as json.
+  Install: /var/ossec/etc/decoders/docker_decoders.xml
+-->
+<decoder name="json">
+  <program_name>^docker-events$</program_name>
+  <prematch>^{\s*"</prematch>
+  <plugin_decoder>JSON_Decoder</plugin_decoder>
+</decoder>

@@ -1,0 +1,30 @@
+{
+  "description": "Docker events, daemon and container logs to ECS - https://github.com/thejaykobe/wazuh-ecs-standardization",
+  "processors": [
+    {
+      "script": {
+        "lang": "painless",
+        "source": "String after(String s, String k, String stop) { int i = s.indexOf(k); if (i < 0) { return null; } int b = i + k.length(); int e = s.indexOf(stop, b); return e < 0 ? s.substring(b) : s.substring(b, e); }\nvoid image(Map c, String v) { if (v == null || v.startsWith(\"sha256:\")) { return; } int slash = v.lastIndexOf(\"/\"); int colon = v.lastIndexOf(\":\"); Map i = new HashMap(); if (colon > slash) { i.name = v.substring(0, colon); i.tag = [v.substring(colon + 1)]; } else { i.name = v; } c.image = i; }\nif (ctx.event == null) { ctx.event = new HashMap(); } Map ev = ctx.event; ev.kind = \"event\"; ev.module = \"docker\";\nMap c = new HashMap(); c.runtime = \"docker\";\nif (ctx.data?.integration == \"docker\") {\n  def d = ctx.data.docker; if (d == null) { return; } def a = d.Actor?.Attributes; String type = d.Type; String action = d.Action; String id = d.Actor?.ID;\n  ev.dataset = \"docker.events\"; String cmd = null; int p = action.indexOf(\": \"); if (p > 0) { cmd = action.substring(p + 2).trim(); action = action.substring(0, p); } ev.action = type + \"-\" + action;\n  Map extra = new HashMap(); extra.type = type;\n  if (type == \"container\") { c.id = id; c.name = a?.name; image(c, a?.image); } else { extra.id = id; extra.name = a?.name; if (type == \"network\" && a?.container != null) { c.id = a.container; } if (type == \"image\") { image(c, id); } }\n  if (action.startsWith(\"exec_\") || action == \"start\" || action == \"die\") { ev.category = [\"process\"]; ev.type = [action == \"die\" || action == \"exec_die\" ? \"end\" : \"start\"]; } else if (type == \"network\" && (action == \"connect\" || action == \"disconnect\")) { ev.category = [\"network\"]; ev.type = [\"connection\", action == \"connect\" ? \"start\" : \"end\"]; } else { ev.category = [\"configuration\"]; ev.type = [action == \"create\" || action == \"pull\" ? \"creation\" : action == \"destroy\" || action == \"delete\" ? \"deletion\" : \"change\"]; }\n  if (cmd != null) { if (action == \"health_status\") { extra.health = cmd; } else { if (ctx.process == null) { ctx.process = new HashMap(); } ctx.process.command_line = cmd; } }\n  if (a?.exitCode != null) { if (ctx.process == null) { ctx.process = new HashMap(); } long x = Long.parseLong(a.exitCode.toString()); ctx.process.exit_code = x; ev.outcome = x == 0 ? \"success\" : \"failure\"; }\n  if (d.time != null) { String t = d.time.toString(); int dot = t.indexOf(\".\"); extra.epoch = dot > 0 ? t.substring(0, dot) : t; }\n  ctx.docker = extra; ctx.remove(\"data\");\n} else if (ctx.decoder?.name == \"docker\") {\n  ev.dataset = \"docker.daemon\"; String f = ctx.full_log; if (ctx.log == null) { ctx.log = new HashMap(); } ctx.log.level = ctx.data?.docker?.level; ctx.message = ctx.data?.docker?.message;\n  if (ctx.predecoder?.program_name != null) { if (ctx.process == null) { ctx.process = new HashMap(); } ctx.process.name = ctx.predecoder.program_name; }\n  if (f != null) { String e = after(f, \" error=\\\"\", \"\\\"\"); if (e != null) { ctx.error = [\"message\": e]; } String id = after(f, \" container=\", \" \"); if (id == null) { id = after(f, \" id=\", \" \"); } if (id != null && id.length() == 64) { c.id = id; } String t = after(f, \"time=\\\"\", \"\\\"\"); if (t != null) { ctx.docker = [\"epoch\": t]; } }\n  ctx.remove(\"data\");\n} else {\n  ev.dataset = \"docker.container\"; String id = after(ctx.location, \"/containers/\", \"/\"); if (id != null) { c.id = id; } def d = ctx.data; if (d == null) { return; }\n  String m = d.log; if (m != null) { ctx.message = m.trim(); String u = m.toUpperCase(); if (ctx.log == null) { ctx.log = new HashMap(); } for (String l : [\"FATAL\", \"ERROR\", \"WARN\", \"INFO\", \"DEBUG\"]) { int i = u.indexOf(l); if (i >= 0 && i < 80) { ctx.log.level = l.toLowerCase(); break; } } }\n  if (d.attrs?.tag != null) { c.name = d.attrs.tag; } ctx.docker = new HashMap(); ctx.docker.stream = d.stream; ctx.docker.epoch = d.time; ctx.remove(\"data\");\n}\nc.values().removeIf(v -> v == null); ctx.container = c;",
+        "ignore_failure": true
+      }
+    },
+    {
+      "date": {
+        "if": "ctx.docker?.epoch != null",
+        "field": "docker.epoch",
+        "target_field": "@timestamp",
+        "formats": [
+          "UNIX",
+          "ISO8601"
+        ],
+        "ignore_failure": true
+      }
+    },
+    {
+      "remove": {
+        "field": "docker.epoch",
+        "ignore_missing": true
+      }
+    }
+  ]
+}

@@ -6,7 +6,10 @@
 #   sudo bash install.sh --no-snoopy      auditd only
 #   sudo bash install.sh --with-snoopy    include snoopy on a Proxmox host too
 #   sudo bash install.sh --replace-rules  replace audit rules this host already has (backed up)
-#   sudo bash install.sh --uninstall      turn both off again
+#   sudo bash install.sh --no-container-logs  on a Docker host, skip what containers print
+#   sudo bash install.sh --uninstall      turn everything off again
+#
+# On Docker hosts it also collects container activity (docker events) and container output.
 #
 # Both tools record full command lines, INCLUDING PASSWORDS typed as arguments.
 # snoopy is loaded into every process through /etc/ld.so.preload.
@@ -14,9 +17,10 @@ set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
 
 die() { echo "ERROR: $*" >&2; exit 1; }
-SNOOPY=auto REPLACE=0 UNINSTALL=0
+SNOOPY=auto REPLACE=0 UNINSTALL=0 CONTAINER_LOGS=1
 for a in "$@"; do case $a in
   --no-snoopy) SNOOPY=0 ;; --with-snoopy) SNOOPY=1 ;;
+  --no-container-logs) CONTAINER_LOGS=0 ;;
   --replace-rules) REPLACE=1 ;; --uninstall) UNINSTALL=1 ;;
   *) die "unknown option $a" ;;
 esac; done
@@ -24,6 +28,7 @@ esac; done
 [ "$(id -u)" = 0 ] || die "run as root"
 command -v apt-get >/dev/null || die "this script only supports Debian, Ubuntu and Proxmox"
 OSSEC=/var/ossec/etc/ossec.conf RULES_DIR=/etc/audit/rules.d RULES=/etc/audit/rules.d/50-wazuh-ecs.rules
+EVENTS_UNIT=/etc/systemd/system/docker-events.service
 PRELOAD=/etc/ld.so.preload STAMP=$(date +%Y%m%d%H%M%S)
 BACKUP=/var/backups/wazuh-linux-$STAMP
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
@@ -34,8 +39,9 @@ write_preload() { if [ -s "$1" ]; then install -m 644 "$1" $PRELOAD.new; mv $PRE
 if [ $UNINSTALL = 1 ]; then
   if [ -e $PRELOAD ]; then keep $PRELOAD; grep -v '/libsnoopy\.so' $PRELOAD > "$TMP/p" || true; write_preload "$TMP/p"; fi
   if [ -e $RULES ]; then keep $RULES; rm -f $RULES; augenrules --load >/dev/null 2>&1 || true; fi
+  if [ -e $EVENTS_UNIT ]; then systemctl disable --now docker-events.service >/dev/null 2>&1 || true; rm -f $EVENTS_UNIT; systemctl daemon-reload; fi
   systemctl unmask systemd-journald-audit.socket >/dev/null 2>&1 || true
-  echo "snoopy and the audit rules are off. Packages and Wazuh settings were left in place."
+  echo "snoopy, the audit rules and Docker event collection are off. Packages and Wazuh settings were left in place."
   exit 0
 fi
 
@@ -213,11 +219,46 @@ SNOOPY_EOF
   echo "snoopy: on"
 fi
 
+# ---------------------------------------------------------------- Docker
+DOCKER_LOGS=
+if command -v docker >/dev/null && ROOT=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null) && [ -n "$ROOT" ]; then
+  # A plain service instead of Wazuh's docker-listener, whose Python library is too old for
+  # current Docker versions on many distributions
+  cat > $EVENTS_UNIT <<UNIT_EOF
+[Unit]
+Description=Stream Docker events to the journal for Wazuh
+After=docker.service
+PartOf=docker.service
+
+[Service]
+ExecStart=$(command -v docker) events --format '{"integration":"docker","docker":{{json .}}}'
+SyslogIdentifier=docker-events
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=docker.service
+UNIT_EOF
+  systemctl daemon-reload
+  systemctl enable docker-events.service >/dev/null 2>&1
+  systemctl restart docker-events.service
+  sleep 1; systemctl is-active --quiet docker-events.service || die "docker-events.service did not start"
+  echo "docker: collecting container activity"
+  [ $CONTAINER_LOGS = 0 ] || DOCKER_LOGS="$ROOT/containers/*/*-json.log"
+fi
+
 # ---------------------------------------------------------------- Wazuh
 CHANGED=0; cp -p $OSSEC "$TMP/ossec.conf"
 add() { printf '\n<ossec_config>\n  <localfile>\n    <log_format>%s</log_format>\n    <location>%s</location>\n  </localfile>\n</ossec_config>\n' "$1" "$2" >> $OSSEC; CHANGED=1; echo "wazuh: now reading $2"; }
 grep -q '<location>/var/log/audit/audit.log</location>' $OSSEC || add audit /var/log/audit/audit.log
 grep -q '<log_format>journald</log_format>' $OSSEC || add journald journald   # snoopy, SSH logins, sudo
+[ -z "$DOCKER_LOGS" ] || grep -qF "<location>$DOCKER_LOGS</location>" $OSSEC || add json "$DOCKER_LOGS"
+# Wazuh looks for new files every 64s and starts at their end, so by default the first minute of
+# every new container's output is lost
+LOCAL=/var/ossec/etc/local_internal_options.conf
+if [ -n "$DOCKER_LOGS" ] && ! grep -qs '^logcollector.vcheck_files=' $LOCAL; then
+  keep $LOCAL; printf '\n# Find new container logs quickly\nlogcollector.vcheck_files=5\n' >> $LOCAL; CHANGED=1
+fi
 if [ -e /var/ossec/bin/wazuh-analysisd ]; then UNIT=wazuh-manager; else UNIT=wazuh-agent; fi
 if [ $CHANGED = 1 ]; then
   mkdir -p -m 700 "$BACKUP"; cp -p "$TMP/ossec.conf" "$BACKUP/"

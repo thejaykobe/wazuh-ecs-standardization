@@ -30,6 +30,8 @@ SUB_PIPELINES = [
     ("ctx.decoder?.name == 'unifi-cef'", "wazuh-unifi"),
     ("ctx.decoder?.name == 'unifi-fw'", "wazuh-unifi-firewall"),
     ("ctx.decoder?.name == 'unifi-device'", "wazuh-unifi-device"),
+    ("ctx.decoder?.name == 'docker' || ctx.data?.integration == 'docker' || "
+     "(ctx.location != null && ctx.location.contains('/containers/') && ctx.location.endsWith('-json.log'))", "wazuh-docker"),
 ]
 
 
