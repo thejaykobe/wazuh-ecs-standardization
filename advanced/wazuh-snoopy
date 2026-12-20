@@ -1,15 +1,61 @@
 {
-      "description" : "Wazuh linux-snoopy pipeline - updated by thejaykobe https://github.com/thejaykobe/wazuh-ecs-standardization",
-      "processors" : [
-        {
-            "grok": {
-                "field": "full_log",
-                "patterns": ["(?=^.*?: %{DATA:event.created} %{DATA:host.hostname} snoopy: uid=%{DATA:source.user.id} pid=%{DATA:process.pid} currentdir=%{DATA:file.path} suser=%{DATA:source.user.name} duser=%{DATA:destination.user.name} domain=%{DATA:destination.domain} ppid=%{DATA:process.parent.pid} cmdline=%{DATA:process.command_line}$)?"],
-                "ignore_missing": true,
-                "ignore_failure": true
+  "description": "Wazuh linux-snoopy pipeline - updated by thejaykobe https://github.com/thejaykobe/wazuh-ecs-standardization",
+  "processors": [
+    {
+      "grok": {
+        "field": "full_log",
+        "patterns": [
+          "(?m)\\[%{TIMESTAMP_ISO8601:event.created}\\] %{NOTSPACE:host.hostname} snoopy: uid=%{INT:source.user.id} pid=%{INT:process.pid} currentdir=%{DATA:process.working_directory} suser=%{DATA:source.user.name} duser=%{DATA:destination.user.name} domain=%{DATA:destination.domain} ppid=%{INT:process.parent.pid} cmdline=%{GREEDYDATA:process.command_line}"
+        ],
+        "ignore_missing": true,
+        "ignore_failure": true
+      }
+    },
+    {
+      "date": {
+        "if": "ctx.event?.created != null",
+        "field": "event.created",
+        "target_field": "@timestamp",
+        "formats": [
+          "ISO8601",
+          "yyyy-MM-dd'T'HH:mm:ssZ"
+        ],
+        "ignore_failure": true
+      }
+    },
+    {
+      "date": {
+        "if": "ctx.event?.created != null",
+        "field": "event.created",
+        "target_field": "event.created",
+        "formats": [
+          "ISO8601",
+          "yyyy-MM-dd'T'HH:mm:ssZ"
+        ],
+        "on_failure": [
+          {
+            "remove": {
+              "field": "event.created",
+              "ignore_missing": true
             }
-        }
-    ]
+          }
+        ]
+      }
+    },
+    {
+      "script": {
+        "lang": "painless",
+        "ignore_failure": true,
+        "source": "if (ctx.process?.command_line == null) { return; } if (ctx.destination?.domain != null && ctx.destination.domain.startsWith('(')) { ctx.destination.remove('domain'); } if (ctx.destination?.user?.name != null && ctx.destination.user.name.startsWith('(')) { ctx.destination.remove('user'); } if (ctx.destination != null && ctx.destination.isEmpty()) { ctx.remove('destination'); } if (ctx.source?.user?.name != null && ctx.source.user.name.startsWith('(')) { ctx.source.user.remove('name'); } if (ctx.event == null) { ctx.event = new HashMap(); } ctx.event.kind = 'event'; ctx.event.module = 'snoopy'; ctx.event.dataset = 'snoopy.command'; ctx.event.action = 'exec'; ctx.event.category = ['process']; ctx.event.type = ['start'];"
+      }
+    },
+    {
+      "remove": {
+        "if": "ctx.process?.command_line != null",
+        "field": "data.snoopy",
+        "ignore_missing": true,
+        "ignore_failure": true
+      }
+    }
+  ]
 }
-
-

@@ -1,0 +1,6 @@
+## Loaded before the Neo23x0 rules (first match wins).
+## Drops only the socket and audit-log-read noise made by Wazuh's own daemons, which otherwise
+## is most of the audit volume. Everything else they do is still audited.
+-a never,exit -F arch=b64 -S socket -F exe=/var/ossec/bin/wazuh-syscheckd
+-a never,exit -F arch=b64 -S socket -F exe=/var/ossec/bin/wazuh-modulesd
+-a never,exit -F arch=b64 -F dir=/var/log/audit -F perm=r -F exe=/var/ossec/bin/wazuh-logcollector

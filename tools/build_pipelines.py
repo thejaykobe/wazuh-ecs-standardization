@@ -29,6 +29,7 @@ SUB_PIPELINES = [
     ("ctx.predecoder?.program_name == 'snoopy'", "wazuh-snoopy"),
     ("ctx.decoder?.name == 'unifi-cef'", "wazuh-unifi"),
     ("ctx.decoder?.name == 'unifi-fw'", "wazuh-unifi-firewall"),
+    ("ctx.decoder?.name == 'unifi-device'", "wazuh-unifi-device"),
 ]
 
 

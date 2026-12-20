@@ -1,0 +1,57 @@
+<!--
+  Linux command logging (snoopy) and Neo23x0 auditd keys. IDs 110200-110229.
+  Every command is searchable in archives; only the cases below alert.
+  Wazuh's stock auditd rules only know the audit-wazuh-* keys, so Neo23x0 events never alerted.
+  SYSCALL only: loading the audit rules logs a CONFIG_CHANGE per rule with the same keys.
+-->
+<group name="linux,snoopy,">
+  <rule id="110200" level="0">
+    <decoded_as>snoopy</decoded_as>
+    <description>Command run by $(snoopy.suser): $(snoopy.command)</description>
+  </rule>
+
+  <rule id="110201" level="12">
+    <if_sid>110200</if_sid>
+    <field name="snoopy.command" type="pcre2">/dev/(tcp|udp)/|\b(nc|ncat|netcat)\b.*\s-[a-z]*[ec]\b</field>
+    <description>Possible reverse shell: $(snoopy.command)</description>
+    <mitre><id>T1059.004</id></mitre>
+  </rule>
+
+  <rule id="110202" level="10">
+    <if_sid>110200</if_sid>
+    <field name="snoopy.command" type="pcre2">\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(/\S*/)?(ba|da|z)?sh\b</field>
+    <description>Download piped into a shell: $(snoopy.command)</description>
+    <mitre><id>T1105</id></mitre>
+  </rule>
+
+  <rule id="110203" level="10">
+    <if_sid>110200</if_sid>
+    <field name="snoopy.command" type="pcre2">\b(rm|mv|cp|tee|sed|truncate|install|vi|vim|nano)\b.*/etc/(ld\.so\.preload|snoopy\.ini)|\x3e\s*/etc/(ld\.so\.preload|snoopy\.ini)|\bauditctl\s+-(D|e\s*0)|systemctl\s+(stop|disable|mask)\b.*\b(auditd|wazuh-agent|rsyslog)\b</field>
+    <description>Command logging or auditing may be being disabled: $(snoopy.command)</description>
+    <mitre><id>T1562.001</id></mitre>
+  </rule>
+</group>
+
+<group name="linux,audit,auditd_neo23x0,">
+  <rule id="110210" level="10">
+    <if_sid>80700</if_sid>
+    <field name="audit.type" type="pcre2">^SYSCALL$</field>
+    <field name="audit.key" type="pcre2">^systemwide_preloads$</field>
+    <description>Audit: /etc/ld.so.preload changed by $(audit.exe)</description>
+    <mitre><id>T1574.006</id></mitre>
+  </rule>
+
+  <rule id="110211" level="8">
+    <if_sid>80700</if_sid>
+    <field name="audit.type" type="pcre2">^SYSCALL$</field>
+    <field name="audit.key" type="pcre2">^(auditconfig|audispconfig|modules|KEXEC|rootkey)$</field>
+    <description>Audit: sensitive system change ($(audit.key)) by $(audit.exe)</description>
+  </rule>
+
+  <rule id="110212" level="5">
+    <if_sid>80700</if_sid>
+    <field name="audit.type" type="pcre2">^SYSCALL$</field>
+    <field name="audit.key" type="pcre2">^(etcpasswd|etcgroup|actions|pam)$</field>
+    <description>Audit: account, sudo or PAM file touched ($(audit.key)) by $(audit.exe)</description>
+  </rule>
+</group>

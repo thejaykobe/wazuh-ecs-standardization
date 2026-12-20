@@ -11,6 +11,7 @@ Windows:
 - Sysmon event logs
 
 Network:
+- UniFi access points and switches (their own syslog)
 - UniFi (Ubiquiti) CEF syslog: UniFi OS, UniFi Network, UniFi Protect (decoders + rules + ECS pipeline)
 
 ### Example ###
@@ -23,9 +24,7 @@ Network:
 
 - Sysmon was enabled with the sysmon.xml file from olafhartong using the "verbose-sysmonconfig-excludes-only" -> https://github.com/olafhartong/sysmon-modular
 
-- Snoopy was enabled with the following config in '/etc/snoopy.ini'
-
-'message_format = "[%{datetime}] %{hostname} snoopy: uid=%{uid} pid=%{pid} currentdir=%{cwd} suser=%{login} duser=%{tty_username} domain=%{domain} ppid=%{ppid} cmdline=%{cmdline}"'
+- Snoopy uses `linux/snoopy.ini`. Never set `output = syslog`: snoopy warns it can hang a systemd host at boot. Use `devlog`. `linux/install.sh` sets up both auditd and snoopy, see [Linux hosts](#linux-hosts).
 
 Snoopy can be found here ---> https://github.com/a2o/snoopy
 
@@ -96,7 +95,7 @@ Deploy (Dev Tools or curl against the indexer):
 
 ```
 PUT _template/wazuh-ecs                                  <- ecs-template.json
-PUT _ingest/pipeline/wazuh-auditd | wazuh-windows | wazuh-wazuh | wazuh-snoopy | wazuh-unifi
+PUT _ingest/pipeline/wazuh-auditd | wazuh-windows | wazuh-wazuh | wazuh-snoopy | wazuh-unifi | wazuh-unifi-firewall | wazuh-unifi-device
 PUT _ingest/pipeline/filebeat-7.10.2-wazuh-alerts-pipeline
 PUT _ingest/pipeline/filebeat-7.10.2-wazuh-archives-pipeline
 ```
@@ -117,9 +116,40 @@ POST _plugins/_ism/add/wazuh-alerts-*   {"policy_id": "wazuh-alerts-retention"} 
 POST _plugins/_ism/add/wazuh-archives-* {"policy_id": "wazuh-archives-retention"}
 ```
 
+### Linux hosts ###
+
+`linux/install.sh` sets up auditd and snoopy on a Debian/Ubuntu host that already has a Wazuh agent or manager:
+
+```
+sudo linux/install.sh                # both
+sudo linux/install.sh --no-snoopy    # auditd only
+```
+
+- **auditd**: the Neo23x0 rules, pinned to a reviewed commit and checksum, plus `10-wazuh-exclusions.rules`, which skips the socket noise from Wazuh's own scanner (it was over 95% of the volume)
+- **snoopy**: tested on a single process before it's added to `/etc/ld.so.preload`
+- adds the audit log and journal to `ossec.conf` if missing (backup kept), then restarts Wazuh
+
+Before rolling it out:
+
+- Both record full command lines, **including passwords typed as arguments**.
+- snoopy loads into every process on the host. Try a staging host first.
+- To undo: remove the snoopy line from `/etc/ld.so.preload`; delete the two files from `/etc/audit/rules.d/` and run `augenrules --load`.
+
+On the manager, install `wazuh/decoders/snoopy_decoders.xml` and `wazuh/rules/linux_rules.xml` (rule IDs 110200-110229). Every command is searchable in archives; alerts are limited to likely reverse shells, downloads piped to a shell, tampering with logging, and changes to sensitive files.
+
+| auditd | ECS |
+|---|---|
+| `EXECVE` arguments, else `PROCTITLE` (hex decoded) | `process.command_line`, `process.args` |
+| `comm` / `exe` / `cwd` | `process.name` / `process.executable` / `process.working_directory` |
+| resolved `UID` name | `source.user.name` (the built-in ID table is only a fallback) |
+| resolved `AUID` name (who logged in) | `data.audit.auid_name` |
+| `SADDR` | `destination.ip` / `destination.port` |
+| syscall, `success` / `res` | `event.action`, `event.outcome` |
+| audit timestamp | `@timestamp` |
+
 ### UniFi ###
 
-1. Wazuh manager: add a syslog listener to `ossec.conf` (allow only the console's IP):
+1. Wazuh manager: add a syslog listener to `ossec.conf` (allow the console, and the network your APs and switches are on):
 
 ```
 <remote>
@@ -127,10 +157,13 @@ POST _plugins/_ism/add/wazuh-archives-* {"policy_id": "wazuh-archives-retention"
   <port>514</port>
   <protocol>udp</protocol>
   <allowed-ips>192.168.1.1</allowed-ips>
+  <allowed-ips>192.168.1.0/24</allowed-ips>   <!-- management network: APs and switches send their own syslog -->
 </remote>
 ```
 
-2. Copy `wazuh/decoders/unifi_decoders.xml` and `wazuh/rules/unifi_rules.xml` (rule IDs 110000-110199) and restart the manager.
+If a device isn't allowed, `ossec.log` says `(1213): Message from '<ip>' not allowed. Cannot find the ID of the agent`. That looks like an agent problem, but it also covers syslog senders.
+
+2. Copy `wazuh/decoders/unifi*_decoders.xml` and `wazuh/rules/unifi*_rules.xml` (rule IDs 110000-110199) and restart the manager.
 3. UniFi: point the console's syslog/SIEM server at the Wazuh manager, port 514.
 
 ECS mapping (`advanced/wazuh-unifi`):
@@ -170,6 +203,18 @@ Firewall (iptables LOG) lines, `advanced/wazuh-unifi-firewall`:
 
 `LEN`, `TTL`, TCP flags and the policy index stay under `unifi.firewall.*`. `unifi.category`, `unifi.subcategory` and `unifi.event_type` are kept as-is.
 
+Access points and switches, `advanced/wazuh-unifi-device`:
+
+| UniFi | ECS |
+|---|---|
+| syslog hostname / sender / MAC prefix | `observer.name` / `observer.ip` / `observer.mac` |
+| model, firmware | `observer.product`, `observer.os.version`, `observer.type` |
+| daemon (`mcad`, `stahtd`, `kernel` ...) | `process.name` |
+| message | `message`, `event.action` |
+| `sta=` / `"mac"` / `[STA: ..]` | `client.mac` |
+
+Signal, radio, VAP, anomalies and similar go to `unifi.device.*`. Checked against live logs from U6/U7 access points: client anomalies, DNS timeouts, radio scans. The rules for client connect/disconnect, Wi-Fi auth failures, SSH logins and link changes follow the usual hostapd/dropbear wording but haven't been seen live yet, and no switch logs have been either.
+
 ### To Do ###
 
 Continue to refine exsisting fields
@@ -184,6 +229,9 @@ Sysmon:
 - Added a source or destination machine accounts value in the tags field
 
 ECS corrections:
+- auditd: `process.command_line` held only the truncated program name; `process.executable` could contain quotes; events with no uid aborted the pipeline
+- snoopy: `event.created` kept its brackets, so the date field rejected the event
+- snoopy: `currentdir` was `file.path` -> `process.working_directory`
 - snoopy: `destination.hostname` (not ECS) -> `host.hostname`
 - windows: `process.binary` (not ECS) -> `process.executable`
 - windows: `event.time` (not ECS) -> `@timestamp` (Sysmon UtcTime)

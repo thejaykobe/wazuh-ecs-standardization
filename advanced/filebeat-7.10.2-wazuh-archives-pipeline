@@ -330,6 +330,13 @@
         "name": "wazuh-unifi-firewall",
         "ignore_failure": true
       }
+    },
+    {
+      "pipeline": {
+        "if": "ctx.decoder?.name == 'unifi-device'",
+        "name": "wazuh-unifi-device",
+        "ignore_failure": true
+      }
     }
   ]
 }
