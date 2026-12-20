@@ -367,6 +367,13 @@
       }
     },
     {
+      "pipeline": {
+        "if": "ctx.decoder?.name == 'dnsmasq-dhcp'",
+        "name": "wazuh-dhcp",
+        "ignore_failure": true
+      }
+    },
+    {
       "remove": {
         "field": "full_log",
         "ignore_missing": true,

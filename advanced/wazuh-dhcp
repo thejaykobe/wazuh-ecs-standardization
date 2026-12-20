@@ -1,0 +1,12 @@
+{
+  "description": "dnsmasq DHCP requests and leases to ECS - https://github.com/thejaykobe/wazuh-ecs-standardization",
+  "processors": [
+    {
+      "script": {
+        "lang": "painless",
+        "source": "def d = ctx.data?.dhcp; if (d == null) { return; }\nif (ctx.event == null) { ctx.event = new HashMap(); } Map ev = ctx.event; ev.kind = \"event\"; ev.module = \"dhcp\"; ev.dataset = \"dhcp.log\"; ev.category = [\"network\"]; String t = d.type.toLowerCase(); ev.action = \"dhcp-\" + t; ev.type = [t == \"ack\" ? \"allowed\" : t == \"nak\" ? \"denied\" : \"info\"];\nif (t == \"ack\") { ev.outcome = \"success\"; } else if (t == \"nak\") { ev.outcome = \"failure\"; }\nMap c = new HashMap(); if (d.ip != null && d.ip != \"\") { c.ip = d.ip; } if (d.mac != null) { c.mac = d.mac.toUpperCase().replace(\":\", \"-\"); }\nString x = d.extra; if (x != null && x != \"\") { if (t == \"nak\") { ev.reason = x; } else if (x.indexOf(\" \") < 0) { c.domain = x; } }\nctx.client = c; ctx.network = [\"protocol\": \"dhcp\"]; ctx.observer = [\"ingress\": [\"interface\": [\"name\": d.interface]]]; if (ctx.predecoder?.hostname != null) { ctx.observer.name = ctx.predecoder.hostname; }\nString f = ctx.full_log; if (f != null) { int i = f.indexOf(\"]: \"); ctx.message = i > 0 ? f.substring(i + 3) : f; } ctx.remove(\"data\");",
+        "ignore_failure": true
+      }
+    }
+  ]
+}

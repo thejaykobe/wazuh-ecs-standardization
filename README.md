@@ -8,6 +8,7 @@ Linux:
 - Docker: container activity, container output and the Docker engine
 - macOS: logins, sudo, screen lock, screen sharing and startup items, plus Docker Desktop
 - Ollama: API requests and server messages
+- DHCP: requests and leases from UniFi consoles and other dnsmasq servers
 - Installers: [`linux/install.sh`](#linux-hosts) and [`macos/install.sh`](#macos)
 
 Windows:
@@ -87,6 +88,7 @@ You will basically follow the steps from above, and you'll also need to add the 
 - PUT _ingest/pipeline/wazuh-ollama
 - PUT _ingest/pipeline/wazuh-macos
 - PUT _ingest/pipeline/wazuh-auth
+- PUT _ingest/pipeline/wazuh-dhcp
 
 Add these before the main pipelines, which route to them.
 
@@ -97,7 +99,7 @@ Tested on Wazuh 4.14.11 all-in-one (Wazuh indexer = OpenSearch). The pipelines o
 Repo layout:
 
 - `advanced/filebeat-7.10.2-wazuh-{alerts,archives}-pipeline`: main pipelines, generated from Wazuh's stock 4.14 pipelines (`upstream/wazuh-4.14/`) by `tools/build_pipelines.py`. They route each source to its ECS sub-pipeline. Filebeat's metadata removes (event, host, tags ...) now run *before* the sub-pipelines, so the ECS `event.*`, `host.*` and `tags` those write survive.
-- `advanced/wazuh-*`: per-source ECS sub-pipelines (auditd, windows, wazuh, snoopy, unifi, unifi-firewall, unifi-device, docker, ollama, macos, auth)
+- `advanced/wazuh-*`: per-source ECS sub-pipelines (auditd, windows, wazuh, snoopy, unifi, unifi-firewall, unifi-device, docker, ollama, macos, auth, dhcp)
 - `ecs-template.json`: legacy index template (order 1) that layers ECS types (ip, long, date ...) for every ECS field the pipelines write on top of Wazuh's stock template. Generated, don't edit by hand.
 - `wazuh/decoders/`, `wazuh/rules/`: Wazuh manager decoders and rules (copy to `/var/ossec/etc/decoders/` and `/var/ossec/etc/rules/`)
 - `linux/install.sh`: sets up auditd, snoopy and Docker logging on Linux hosts
@@ -127,7 +129,7 @@ Deploy to the indexer (Dev Tools or curl), in this order:
 
 ```
 PUT _template/wazuh-ecs                                  <- ecs-template.json
-PUT _ingest/pipeline/wazuh-auditd | wazuh-windows | wazuh-wazuh | wazuh-snoopy | wazuh-unifi | wazuh-unifi-firewall | wazuh-unifi-device | wazuh-docker | wazuh-ollama | wazuh-macos | wazuh-auth
+PUT _ingest/pipeline/wazuh-auditd | wazuh-windows | wazuh-wazuh | wazuh-snoopy | wazuh-unifi | wazuh-unifi-firewall | wazuh-unifi-device | wazuh-docker | wazuh-ollama | wazuh-macos | wazuh-auth | wazuh-dhcp
 PUT _ingest/pipeline/filebeat-7.10.2-wazuh-alerts-pipeline
 PUT _ingest/pipeline/filebeat-7.10.2-wazuh-archives-pipeline
 ```
@@ -371,6 +373,19 @@ Access points and switches, `advanced/wazuh-unifi-device`:
 | `sta=` / `"mac"` / `[STA: ..]` | `client.mac` |
 
 Signal, radio, VAP, anomalies and similar go to `unifi.device.*`. Checked against live logs from U6/U7 access points: client anomalies, DNS timeouts, radio scans. The rules for client connect/disconnect, Wi-Fi auth failures, SSH logins and link changes follow the usual hostapd/dropbear wording but haven't been seen live yet, and no switch logs have been either.
+
+### DHCP ###
+
+Links IP addresses to devices. UniFi consoles send these lines with their syslog; any other dnsmasq server works too. Install `wazuh/decoders/dhcp_decoders.xml` on the manager. There are no rules, so these are searchable in archives but don't raise alerts.
+
+| dnsmasq | ECS |
+|---|---|
+| address, MAC, device name (if sent) | `client.ip`, `client.mac`, `client.domain` |
+| message type | `event.action` (for example `dhcp-ack`), `event.outcome` |
+| reason for a refusal | `event.reason` |
+| interface, server | `observer.ingress.interface.name`, `observer.name` |
+
+To see which device had an address, search for `event.action: dhcp-ack` and the `client.ip`.
 
 ### To Do ###
 

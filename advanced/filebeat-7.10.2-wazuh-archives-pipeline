@@ -365,6 +365,13 @@
         "name": "wazuh-auth",
         "ignore_failure": true
       }
+    },
+    {
+      "pipeline": {
+        "if": "ctx.decoder?.name == 'dnsmasq-dhcp'",
+        "name": "wazuh-dhcp",
+        "ignore_failure": true
+      }
     }
   ]
 }
