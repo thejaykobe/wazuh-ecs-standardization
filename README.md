@@ -86,6 +86,7 @@ You will basically follow the steps from above, and you'll also need to add the 
 - PUT _ingest/pipeline/wazuh-docker
 - PUT _ingest/pipeline/wazuh-ollama
 - PUT _ingest/pipeline/wazuh-macos
+- PUT _ingest/pipeline/wazuh-auth
 
 Add these before the main pipelines, which route to them.
 
@@ -96,7 +97,7 @@ Tested on Wazuh 4.14.11 all-in-one (Wazuh indexer = OpenSearch). The pipelines o
 Repo layout:
 
 - `advanced/filebeat-7.10.2-wazuh-{alerts,archives}-pipeline`: main pipelines, generated from Wazuh's stock 4.14 pipelines (`upstream/wazuh-4.14/`) by `tools/build_pipelines.py`. They route each source to its ECS sub-pipeline. Filebeat's metadata removes (event, host, tags ...) now run *before* the sub-pipelines, so the ECS `event.*`, `host.*` and `tags` those write survive.
-- `advanced/wazuh-*`: per-source ECS sub-pipelines (auditd, windows, wazuh, snoopy, unifi, unifi-firewall, unifi-device, docker, ollama, macos)
+- `advanced/wazuh-*`: per-source ECS sub-pipelines (auditd, windows, wazuh, snoopy, unifi, unifi-firewall, unifi-device, docker, ollama, macos, auth)
 - `ecs-template.json`: legacy index template (order 1) that layers ECS types (ip, long, date ...) for every ECS field the pipelines write on top of Wazuh's stock template. Generated, don't edit by hand.
 - `wazuh/decoders/`, `wazuh/rules/`: Wazuh manager decoders and rules (copy to `/var/ossec/etc/decoders/` and `/var/ossec/etc/rules/`)
 - `linux/install.sh`: sets up auditd, snoopy and Docker logging on Linux hosts
@@ -126,7 +127,7 @@ Deploy to the indexer (Dev Tools or curl), in this order:
 
 ```
 PUT _template/wazuh-ecs                                  <- ecs-template.json
-PUT _ingest/pipeline/wazuh-auditd | wazuh-windows | wazuh-wazuh | wazuh-snoopy | wazuh-unifi | wazuh-unifi-firewall | wazuh-unifi-device | wazuh-docker | wazuh-ollama | wazuh-macos
+PUT _ingest/pipeline/wazuh-auditd | wazuh-windows | wazuh-wazuh | wazuh-snoopy | wazuh-unifi | wazuh-unifi-firewall | wazuh-unifi-device | wazuh-docker | wazuh-ollama | wazuh-macos | wazuh-auth
 PUT _ingest/pipeline/filebeat-7.10.2-wazuh-alerts-pipeline
 PUT _ingest/pipeline/filebeat-7.10.2-wazuh-archives-pipeline
 ```
@@ -213,6 +214,17 @@ On the manager, install `wazuh/decoders/snoopy_decoders.xml` and `wazuh/rules/li
 | `uid` / `suser` (login user) | `source.user.id` / `source.user.name` |
 | `duser` (terminal owner) | `destination.user.name` |
 | `datetime` | `event.created`, `@timestamp` |
+
+SSH, sudo and session events from the journal go through the `wazuh-auth` pipeline:
+
+| SSH, sudo, PAM | ECS |
+|---|---|
+| client address and port | `source.ip`, `source.port` |
+| user, sudo target user | `user.name`, `user.effective.name` |
+| sudo command and folder | `process.command_line`, `process.working_directory` |
+| what happened | `event.action` (for example `ssh-login`, `session-opened`), `event.outcome` |
+
+Also install `wazuh/decoders/sshd_decoders.xml`. Wazuh's stock decoder finds no address in `Connection closed by authenticating user ...`, the usual trace of password guessing against a real account. Rule 110204 alerts on each one, and 110205 (level 10) on eight from one address within five minutes.
 
 Known gap: some of `apt`'s own download helpers log in snoopy's default format, so those events are stored but not split into fields.
 

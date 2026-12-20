@@ -35,6 +35,7 @@ SUB_PIPELINES = [
     ("ctx.decoder?.name == 'ollama-access' || ctx.decoder?.name == 'ollama-log' || "
      "(ctx.location != null && ctx.location.contains('/.ollama/logs/'))", "wazuh-ollama"),
     ("ctx.location == 'macos'", "wazuh-macos"),
+    ("ctx.location != 'macos' && ['sshd', 'sudo', 'pam', 'su'].contains(ctx.decoder?.name)", "wazuh-auth"),
 ]
 
 

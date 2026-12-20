@@ -358,6 +358,13 @@
         "name": "wazuh-macos",
         "ignore_failure": true
       }
+    },
+    {
+      "pipeline": {
+        "if": "ctx.location != 'macos' && ['sshd', 'sudo', 'pam', 'su'].contains(ctx.decoder?.name)",
+        "name": "wazuh-auth",
+        "ignore_failure": true
+      }
     }
   ]
 }
