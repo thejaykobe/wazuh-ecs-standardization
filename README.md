@@ -4,15 +4,20 @@ The purpose of this project is to remap the Wazuh data model to align as much as
 
 Linux:
 - Auditd
-- Snoopy auditing for linux
+- Snoopy command logging
+- Installer for both: [`linux/install.sh`](#linux-hosts)
 
 Windows:
 - Security event logs
 - Sysmon event logs
 
 Network:
-- UniFi access points and switches (their own syslog)
-- UniFi (Ubiquiti) CEF syslog: UniFi OS, UniFi Network, UniFi Protect (decoders + rules + ECS pipeline)
+- UniFi (Ubiquiti), with decoders, rules and ECS pipelines:
+  - CEF events from UniFi OS, UniFi Network and UniFi Protect
+  - gateway firewall logs
+  - access points and switches (their own syslog)
+
+**Setting up Wazuh 4.14?** Go to [Wazuh 4.14](#wazuh-414--wazuh-indexer-opensearch), then [Linux hosts](#linux-hosts) and [UniFi](#unifi). The Easy and Advanced sections are the original instructions for older versions.
 
 ### Example ###
 
@@ -24,7 +29,7 @@ Network:
 
 - Sysmon was enabled with the sysmon.xml file from olafhartong using the "verbose-sysmonconfig-excludes-only" -> https://github.com/olafhartong/sysmon-modular
 
-- Snoopy uses the `snoopy.ini` built into `linux/install.sh`. Never set `output = syslog`: snoopy warns it can hang a systemd host at boot. Use `devlog`. `linux/install.sh` sets up both auditd and snoopy, see [Linux hosts](#linux-hosts).
+- Snoopy uses the `snoopy.ini` built into `linux/install.sh`. If you write your own, never set `output = syslog`: snoopy warns it can hang a systemd host at boot. Use `devlog`.
 
 Snoopy can be found here ---> https://github.com/a2o/snoopy
 
@@ -32,11 +37,11 @@ Snoopy can be found here ---> https://github.com/a2o/snoopy
 
 It is recommended that you test these configs in a staging environment before deploying them to production.
 
-Monitoring the elastic ingest nodes usage is highly recommended after these changes are made, there isn't any scripting done so it shouldn't be extremely resource greedy, but you should still monitor cpu usage
+Monitoring the elastic ingest nodes usage is highly recommended after these changes are made, the auditd, snoopy and UniFi pipelines in `advanced/` use short Painless scripts, so keep an eye on cpu usage on busy systems
 
 You will have to close or delete your existing indexes for these changes to occur, otherwise the change will occur during the next index cycle usually at midnight unless you're using new index management
 
-- The field "full_log" has been a line to be removed from being indexed; if you wish to keep this field remove the line
+- The field "full_log" is removed from alerts to save space; if you wish to keep it, remove that step from the alerts pipeline. Archives keep it as the raw event.
 
 ### Easy Deployment ###
 
@@ -50,7 +55,7 @@ from here you can either implement the new index template via dev tools or via f
 
 backup the original ingest pipeline (/usr/share/filebeat/module/wazuh/alerts/ingest/pipeline.json)
 
-add the ingest pipeline file from this repo
+add the ingest pipeline file from this repo (`ingest-template.json`; covers auditd, snoopy and Windows, not UniFi)
 
 again you can implement via filebeat or dev tools
 
@@ -71,6 +76,12 @@ You will basically follow the steps from above, and you'll also need to add the 
 - PUT _ingest/pipeline/wazuh-auditd
 - PUT _ingest/pipeline/wazuh-windows
 - PUT _ingest/pipeline/wazuh-wazuh
+- PUT _ingest/pipeline/wazuh-snoopy
+- PUT _ingest/pipeline/wazuh-unifi
+- PUT _ingest/pipeline/wazuh-unifi-firewall
+- PUT _ingest/pipeline/wazuh-unifi-device
+
+Add these before the main pipelines, which route to them.
 
 ### Wazuh 4.14 / Wazuh indexer (OpenSearch) ###
 
@@ -79,9 +90,12 @@ Tested on Wazuh 4.14.11 all-in-one (Wazuh indexer = OpenSearch). The pipelines o
 Repo layout:
 
 - `advanced/filebeat-7.10.2-wazuh-{alerts,archives}-pipeline`: main pipelines, generated from Wazuh's stock 4.14 pipelines (`upstream/wazuh-4.14/`) by `tools/build_pipelines.py`. They route each source to its ECS sub-pipeline. Filebeat's metadata removes (event, host, tags ...) now run *before* the sub-pipelines, so the ECS `event.*`, `host.*` and `tags` those write survive.
-- `advanced/wazuh-*`: per-source ECS sub-pipelines (auditd, windows, wazuh, snoopy, unifi)
+- `advanced/wazuh-*`: per-source ECS sub-pipelines (auditd, windows, wazuh, snoopy, unifi, unifi-firewall, unifi-device)
 - `ecs-template.json`: legacy index template (order 1) that layers ECS types (ip, long, date ...) for every ECS field the pipelines write on top of Wazuh's stock template. Generated, don't edit by hand.
 - `wazuh/decoders/`, `wazuh/rules/`: Wazuh manager decoders and rules (copy to `/var/ossec/etc/decoders/` and `/var/ossec/etc/rules/`)
+- `linux/install.sh`: sets up auditd and snoopy on Linux hosts
+- `ism/`: retention policies
+- `ingest-template.json`, `wazuh-template.json`: the single-file versions for the Easy Deployment steps
 - `tools/ecs_fields.py`: ECS tooling, with `fields.csv` from https://github.com/elastic/ecs/blob/main/generated/csv/fields.csv as the source of truth
 
 ```
@@ -91,7 +105,15 @@ python3 tools/ecs_fields.py template   # regenerate ecs-template.json
 python3 tools/build_pipelines.py       # regenerate the main pipelines from upstream/wazuh-4.14
 ```
 
-Deploy (Dev Tools or curl against the indexer):
+Rule IDs used:
+
+| File | IDs |
+|---|---|
+| `unifi_rules.xml` | 110000-110159 |
+| `unifi_device_rules.xml` | 110160-110179 |
+| `linux_rules.xml` | 110200-110229 |
+
+Deploy to the indexer (Dev Tools or curl), in this order:
 
 ```
 PUT _template/wazuh-ecs                                  <- ecs-template.json
@@ -100,7 +122,26 @@ PUT _ingest/pipeline/filebeat-7.10.2-wazuh-alerts-pipeline
 PUT _ingest/pipeline/filebeat-7.10.2-wazuh-archives-pipeline
 ```
 
-The template only applies to indices created after it's loaded (the next daily index).
+The template only applies to indices created after it's loaded (the next daily index). Before that happens, check it merges with Wazuh's stock template by creating and deleting a throwaway index. If the two conflict, every new daily index fails and Filebeat drops the events:
+
+```
+PUT    wazuh-alerts-4.x-template-test
+DELETE wazuh-alerts-4.x-template-test
+```
+
+Deploy to the manager: copy the decoders and rules (owner `wazuh:wazuh`, mode 660), check them, then restart:
+
+```
+/var/ossec/bin/wazuh-analysisd -t && systemctl restart wazuh-manager
+```
+
+To store every event and not only alerts:
+
+1. Set `<logall_json>yes</logall_json>` in `/var/ossec/etc/ossec.conf` and restart the manager.
+2. Set `archives: enabled: true` in the wazuh module in `/etc/filebeat/filebeat.yml` and restart Filebeat.
+3. Create a `wazuh-archives-*` index pattern in the dashboard (time field `timestamp`).
+
+Archives are much larger than alerts, so add the retention policies below.
 
 ### Retention (ISM) ###
 
@@ -128,16 +169,20 @@ sudo bash install.sh --replace-rules  # replace audit rules the host already has
 sudo bash install.sh --uninstall      # turn both off again
 ```
 
+Use `bash`, not `sh`: on Debian and Ubuntu `sh` stops with `Illegal option -o pipefail`.
+
 - **auditd**: about 45 rules using Neo23x0 key names: commands run in login sessions, and changes to accounts, sudo, SSH, cron, systemd, kernel modules, DNS configs and auditing itself. The full Neo23x0 socket rules are left out because they were over 80% of the volume. A host that already has audit rules keeps them unless you pass `--replace-rules`.
 - **snoopy**: tested on a single process before it's added to `/etc/ld.so.preload`, and rolled back if a basic command fails
 - **Wazuh**: reads the audit log and the journal (SSH logins, sudo, snoopy); the agent or manager restarts only if that changed
 - **journal**: turns off `systemd-journald-audit.socket` where it is on, because it sends Wazuh a second, unparsed copy of every audit event
-- Replaced files are saved in `/var/backups/wazuh-linux-<time>`
+- Replaced files are saved in `/var/backups/wazuh-linux-<time>`. `--uninstall` does not put replaced audit rules back; copy them from there.
 
 Before rolling it out:
 
 - Both record full command lines, **including passwords typed as arguments**.
-- snoopy loads into every process on the host. Try a staging host first.
+- snoopy loads into every process on the host. Try a staging host first, and open a second SSH session before closing the one you installed from.
+
+Check a host with `sudo auditctl -l | wc -l` (about 46) and `journalctl -t snoopy -n 5`.
 
 On the manager, install `wazuh/decoders/snoopy_decoders.xml` and `wazuh/rules/linux_rules.xml` (rule IDs 110200-110229). Every command is searchable in archives; alerts are limited to likely reverse shells, downloads piped to a shell, tampering with logging, and changes to sensitive files.
 
@@ -150,6 +195,16 @@ On the manager, install `wazuh/decoders/snoopy_decoders.xml` and `wazuh/rules/li
 | `SADDR` | `destination.ip` / `destination.port` |
 | syscall, `success` / `res` | `event.action`, `event.outcome` |
 | audit timestamp | `@timestamp` |
+
+| snoopy | ECS |
+|---|---|
+| `cmdline` / `currentdir` | `process.command_line` / `process.working_directory` |
+| `pid` / `ppid` | `process.pid` / `process.parent.pid` |
+| `uid` / `suser` (login user) | `source.user.id` / `source.user.name` |
+| `duser` (terminal owner) | `destination.user.name` |
+| `datetime` | `event.created`, `@timestamp` |
+
+Known gap: some of `apt`'s own download helpers log in snoopy's default format, so those events are stored but not split into fields.
 
 ### UniFi ###
 
@@ -169,6 +224,7 @@ If a device isn't allowed, `ossec.log` says `(1213): Message from '<ip>' not all
 
 2. Copy `wazuh/decoders/unifi*_decoders.xml` and `wazuh/rules/unifi*_rules.xml` (rule IDs 110000-110199) and restart the manager.
 3. UniFi: point the console's syslog/SIEM server at the Wazuh manager, port 514.
+4. Firewall logs: turn on logging for each firewall policy you want. Built-in policies can only be changed in the UniFi UI, not through the API. Logging allowed traffic creates a lot of events.
 
 ECS mapping (`advanced/wazuh-unifi`):
 
@@ -221,18 +277,24 @@ Signal, radio, VAP, anomalies and similar go to `unifi.device.*`. Checked agains
 
 ### To Do ###
 
-Continue to refine exsisting fields
-Add more advanced event information
+- Continue to refine existing fields
+- Add more advanced event information
+- UniFi: check switch logs and the Wi-Fi connect, disconnect and login rules against real events
+- UniFi: parse the gateway's other system logs (DHCP, systemd, syslog-ng), which are only stored as raw text
 
 ### Additions not "ECS" ###
 
 Auditd:
 - added support for user id to translate into source.user.name
+- `data.audit.auid_name`: the user who originally logged in, even after sudo or su
+
+UniFi:
+- `unifi.*`: values with no ECS field
 
 Sysmon:
 - Added a source or destination machine accounts value in the tags field
 
-ECS corrections:
+ECS corrections (the auditd ones are in `advanced/wazuh-auditd` only):
 - auditd: `process.command_line` held only the truncated program name; `process.executable` could contain quotes; events with no uid aborted the pipeline
 - snoopy: `event.created` kept its brackets, so the date field rejected the event
 - snoopy: `currentdir` was `file.path` -> `process.working_directory`
