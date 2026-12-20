@@ -131,6 +131,7 @@ sudo bash install.sh --uninstall      # turn both off again
 - **auditd**: about 45 rules using Neo23x0 key names: commands run in login sessions, and changes to accounts, sudo, SSH, cron, systemd, kernel modules, DNS configs and auditing itself. The full Neo23x0 socket rules are left out because they were over 80% of the volume. A host that already has audit rules keeps them unless you pass `--replace-rules`.
 - **snoopy**: tested on a single process before it's added to `/etc/ld.so.preload`, and rolled back if a basic command fails
 - **Wazuh**: reads the audit log and the journal (SSH logins, sudo, snoopy); the agent or manager restarts only if that changed
+- **journal**: turns off `systemd-journald-audit.socket` where it is on, because it sends Wazuh a second, unparsed copy of every audit event
 - Replaced files are saved in `/var/backups/wazuh-linux-<time>`
 
 Before rolling it out:

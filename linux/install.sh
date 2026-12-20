@@ -34,6 +34,7 @@ write_preload() { if [ -s "$1" ]; then install -m 644 "$1" $PRELOAD.new; mv $PRE
 if [ $UNINSTALL = 1 ]; then
   if [ -e $PRELOAD ]; then keep $PRELOAD; grep -v '/libsnoopy\.so' $PRELOAD > "$TMP/p" || true; write_preload "$TMP/p"; fi
   if [ -e $RULES ]; then keep $RULES; rm -f $RULES; augenrules --load >/dev/null 2>&1 || true; fi
+  systemctl unmask systemd-journald-audit.socket >/dev/null 2>&1 || true
   echo "snoopy and the audit rules are off. Packages and Wazuh settings were left in place."
   exit 0
 fi
@@ -121,6 +122,13 @@ cat > "$TMP/rules" <<'RULES_EOF'
 RULES_EOF
 
 apt-get install -y -q auditd >"$TMP/apt" 2>&1 || { tail "$TMP/apt" >&2; die "could not install auditd"; }
+# Some releases also copy every audit event into the journal. Wazuh would read each one twice,
+# and the journal copy does not parse.
+if systemctl is-active --quiet systemd-journald-audit.socket || systemctl is-enabled --quiet systemd-journald-audit.socket 2>/dev/null; then
+  systemctl mask --now systemd-journald-audit.socket >/dev/null 2>&1
+  systemctl restart systemd-journald
+  echo "auditd: stopped the duplicate copy in the system journal"
+fi
 # Files an earlier version of this script installed
 for f in 10-wazuh-exclusions.rules 50-neo23x0.rules; do if [ -e "$RULES_DIR/$f" ]; then keep "$RULES_DIR/$f"; rm -f "$RULES_DIR/$f"; fi; done
 OTHER=$(grep -lE '^[[:space:]]*-[aAw][[:space:]]' $RULES_DIR/*.rules 2>/dev/null | grep -vxF "$RULES" || true)
