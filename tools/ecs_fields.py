@@ -143,6 +143,10 @@ def template():
             node = node.setdefault(part, {"type": "object", "properties": {}})["properties"]
         node[parts[-1]] = mapping
 
+    # Not ECS. Text, so that phrases can be searched; .keyword for exact matches and charts.
+    props.setdefault("docker", {"type": "object", "properties": {}})["properties"]["prompt"] = {
+        "type": "text", "fields": {"keyword": {"type": "keyword", "ignore_above": 8000}}}
+
     tpl = {
         "order": 1,
         "index_patterns": ["wazuh-alerts-4.x-*", "wazuh-archives-4.x-*"],

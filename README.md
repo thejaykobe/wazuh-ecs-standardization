@@ -275,6 +275,7 @@ On the manager, install `wazuh/decoders/docker_decoders.xml` and `wazuh/rules/do
 | client IP and port, method, status, URL, user agent, level in JSON | `source.*`, `http.*`, `url.original`, `user_agent.original`, `log.level` |
 
 - When a container prints a JSON object, each field becomes `docker.<field>` (up to 100), stored as text so that two apps using the same name differently can't get events rejected. `message` keeps the original. A field called `stream` becomes `docker.app_stream`.
+- A `request_body` field, as a proxy in front of an LLM might log, is parsed too: `docker.request_body.model`, `docker.request_body.messages_content` and so on, or `docker.request_body.raw` if it isn't complete JSON. The newest user message goes to `docker.prompt`, which you can search by phrase. Prompts can contain passwords and private text, so limit who can read them.
 - Container output has the container ID but not its name. Match it to the `docker.events` entry with the same `container.id`, or set `"log-opts": {"tag": "{{.Name}}"}` in `/etc/docker/daemon.json`, which applies to containers created after a Docker restart.
 - **Container output can contain secrets and be very large.** Use `--no-container-logs` where that matters.
 - Wazuh normally looks for new log files every 64 seconds and starts at their end, so it would miss each new container's first minute. The installer sets `logcollector.vcheck_files=5`, so up to the first 5 seconds or so can still be missed.

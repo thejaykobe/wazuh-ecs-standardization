@@ -485,6 +485,20 @@
             "ignore_above": 1024
           }
         }
+      },
+      "docker": {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "text",
+            "fields": {
+              "keyword": {
+                "type": "keyword",
+                "ignore_above": 8000
+              }
+            }
+          }
+        }
       }
     }
   }
