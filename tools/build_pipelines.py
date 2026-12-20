@@ -38,6 +38,7 @@ SUB_PIPELINES = [
     ("ctx.location != 'macos' && ['sshd', 'sudo', 'pam', 'su'].contains(ctx.decoder?.name)", "wazuh-auth"),
     ("ctx.decoder?.name == 'dnsmasq-dhcp'", "wazuh-dhcp"),
     ("ctx.decoder?.name == 'bind-dns'", "wazuh-bind"),
+    ("ctx.decoder?.name == 'unifi-console'", "wazuh-unifi-console"),
 ]
 
 

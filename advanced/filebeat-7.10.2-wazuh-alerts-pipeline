@@ -381,6 +381,13 @@
       }
     },
     {
+      "pipeline": {
+        "if": "ctx.decoder?.name == 'unifi-console'",
+        "name": "wazuh-unifi-console",
+        "ignore_failure": true
+      }
+    },
+    {
       "remove": {
         "field": "full_log",
         "ignore_missing": true,

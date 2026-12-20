@@ -1,0 +1,11 @@
+<!--
+  System messages from a UniFi console. It repeats the hostname, so Wazuh finds no program name:
+    Dec 20 10:50:28 router-1 router-1 earlyoom[2041]: mem avail: ...
+  More specific decoders (firewall, DHCP) are tried first.
+  Install: /var/ossec/etc/decoders/unifi_console_decoders.xml
+-->
+<decoder name="unifi-console">
+  <prematch type="pcre2">^\S+ (?:/?[\w./@-]+\[\d+\]|kernel|[\w-]+-generator): </prematch>
+  <regex type="pcre2">^\S+ (?:/\S*/)?([\w.@-]+?)(?:\[\d+\])?: (.*)</regex>
+  <order>unifi.console.process,unifi.console.msg</order>
+</decoder>

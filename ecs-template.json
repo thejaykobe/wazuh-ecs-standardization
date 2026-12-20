@@ -94,6 +94,9 @@
               }
             }
           },
+          "resolved_ip": {
+            "type": "ip"
+          },
           "response_code": {
             "type": "keyword",
             "ignore_above": 1024

@@ -2,7 +2,7 @@
 <group name="docker,">
 
   <!-- Shell-style health checks log an exec every few seconds. Still searchable in archives. -->
-  <rule id="110230" level="0">
+  <rule id="110230" level="1">
     <if_sid>87907</if_sid>
     <field name="docker.Action" type="pcre2">^exec_start: /bin/sh -c </field>
     <description>Docker: health check style command in $(docker.Actor.Attributes.name)</description>
@@ -26,5 +26,34 @@
     <if_sid>87900</if_sid>
     <field name="docker.Action" type="pcre2">^health_status: unhealthy</field>
     <description>Docker: Container $(docker.Actor.Attributes.name) is unhealthy</description>
+  </rule>
+
+  <rule id="110234" level="5">
+    <if_sid>87914</if_sid>
+    <description>Docker: volume $(docker.Actor.ID) deleted</description>
+  </rule>
+
+  <rule id="110235" level="1">
+    <if_sid>87900</if_sid>
+    <description>Docker: $(docker.Type) $(docker.Action)</description>
+  </rule>
+
+  <!-- What containers print -->
+  <rule id="110236" level="0">
+    <decoded_as>json</decoded_as>
+    <field name="stream">^stdout$|^stderr$</field>
+    <field name="log">\.+</field>
+    <description>Docker: container output</description>
+  </rule>
+
+  <rule id="110237" level="1">
+    <if_sid>110236</if_sid>
+    <description>Docker: container output</description>
+  </rule>
+
+  <rule id="110238" level="2">
+    <if_sid>110236</if_sid>
+    <field name="log" type="pcre2">(?i)\b(error|errors|fail|failed|failure|fatal|panic|critical|segfault)\b</field>
+    <description>Docker: container output mentions an error</description>
   </rule>
 </group>

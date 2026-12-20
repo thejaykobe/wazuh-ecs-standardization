@@ -132,7 +132,7 @@
 
     <rule id="110070" level="4">
       <if_sid>110040</if_sid>
-      <field name="unifi.category" type="pcre2">(?i)device</field>
+      <field name="unifi.category" type="pcre2">(?i)^(?!.*client).*device</field>
       <description>UniFi device event: $(cef.name) - $(unifi.msg)</description>
     </rule>
 
@@ -140,6 +140,14 @@
       <if_sid>110070</if_sid>
       <field name="cef.name" type="pcre2">(?i)(offline|unreachable|disconnected|failed|loop|storm)</field>
       <description>UniFi device problem: $(cef.name) - $(unifi.msg)</description>
+    </rule>
+
+    <!-- Another access point using one of your network names -->
+    <rule id="110072" level="8">
+      <if_sid>110040</if_sid>
+      <field name="cef.name" type="pcre2">(?i)(impersonation|rogue|evil twin)</field>
+      <description>UniFi Wi-Fi security: $(cef.name) - $(unifi.msg)</description>
+      <mitre><id>T1557.004</id></mitre>
     </rule>
 
     <rule id="110080" level="4">
@@ -187,7 +195,7 @@
 </group>
 
 <!-- ===================== UniFi gateway firewall (iptables LOG) =====================
-  Allowed traffic is level 0: it is kept in wazuh-archives-* (everything) but not in wazuh-alerts-*.
+  Allowed traffic is level 1: it is kept in wazuh-archives-* (everything) but not in wazuh-alerts-*.
   Drops/rejects are level 4+ and go to alerts. -->
 <group name="unifi,unifi_firewall,firewall,">
 
@@ -196,10 +204,15 @@
     <description>UniFi firewall: $(unifi.fw.src_zone) -> $(unifi.fw.dst_zone) $(unifi.fw.action) $(srcip) -> $(dstip):$(dstport)</description>
   </rule>
 
-  <rule id="110141" level="0">
+  <rule id="110141" level="1">
     <if_sid>110140</if_sid>
     <field name="unifi.fw.action">^A$</field>
     <description>UniFi firewall allowed ($(unifi.fw.policy)): $(srcip) -> $(dstip):$(dstport)/$(protocol)</description>
+  </rule>
+
+  <rule id="110147" level="1">
+    <if_sid>110140</if_sid>
+    <description>UniFi firewall: $(unifi.fw.src_zone) -> $(unifi.fw.dst_zone) $(unifi.fw.action) $(srcip) -> $(dstip):$(dstport)</description>
   </rule>
 
   <rule id="110142" level="4">

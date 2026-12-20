@@ -379,6 +379,13 @@
         "name": "wazuh-bind",
         "ignore_failure": true
       }
+    },
+    {
+      "pipeline": {
+        "if": "ctx.decoder?.name == 'unifi-console'",
+        "name": "wazuh-unifi-console",
+        "ignore_failure": true
+      }
     }
   ]
 }
