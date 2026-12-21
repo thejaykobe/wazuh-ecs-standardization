@@ -1,0 +1,12 @@
+{
+  "description": "fail2ban log to ECS - https://github.com/thejaykobe/wazuh-ecs-standardization",
+  "processors": [
+    {
+      "script": {
+        "lang": "painless",
+        "source": "def d = ctx.data?.fail2ban; if (d == null) { return; } if (ctx.event == null) { ctx.event = new HashMap(); } Map ev = ctx.event; ev.kind = \"event\"; ev.module = \"fail2ban\"; ev.dataset = \"fail2ban.log\";\nctx.process = [\"name\": \"fail2ban\"]; String f = ctx.full_log; if (f != null) { int a = f.indexOf(\" [\"); int b = a < 0 ? -1 : f.indexOf(\"]: \", a); if (b > 0) { try { ctx.process.pid = Long.parseLong(f.substring(a + 2, b)); } catch (Exception e) { } } }\nctx.log = [\"level\": d.level.toLowerCase()]; if (f != null) { int g = f.indexOf(\" fail2ban.\"); if (g > 0) { int e = f.indexOf(\" \", g + 1); ctx.log.logger = e > 0 ? f.substring(g + 1, e) : f.substring(g + 1); } } def ph = ctx.predecoder?.hostname; if (ph != null && ph.startsWith(\"fail2ban.\")) { ctx.predecoder.remove(\"hostname\"); } if (d.jail != null) { ctx.rule.name = d.jail; } String m = d.message; ctx.message = d.jail == null ? m : \"[\" + d.jail + \"] \" + m;\nString act = d.action; ev.category = [\"intrusion_detection\"]; ev.type = [\"info\"];\nif (act != null) { ev.action = act.toLowerCase().replace(\" \", \"-\"); if (ctx.data.srcip != null) { ctx.source = [\"ip\": ctx.data.srcip]; }\n  if (act == \"Found\") { ev.category = [\"authentication\"]; ev.type = [\"start\"]; ev.outcome = \"failure\"; } else if (act == \"Unban\") { ev.category = [\"network\"]; ev.type = [\"allowed\", \"end\"]; } else if (act != \"Ignore\") { ev.category = [\"network\", \"intrusion_detection\"]; ev.type = [\"denied\"]; ev.kind = \"alert\"; } }\nelse if (m.startsWith(\"Exiting Fail2ban\") || m.startsWith(\"Starting Fail2ban\")) { ev.category = [\"process\"]; ev.type = [m.startsWith(\"Exiting\") ? \"end\" : \"start\"]; }\nctx.remove(\"data\");",
+        "ignore_failure": true
+      }
+    }
+  ]
+}

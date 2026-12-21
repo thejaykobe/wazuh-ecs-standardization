@@ -39,6 +39,7 @@ SUB_PIPELINES = [
     ("ctx.decoder?.name == 'dnsmasq-dhcp'", "wazuh-dhcp"),
     ("ctx.decoder?.name == 'bind-dns'", "wazuh-bind"),
     ("ctx.decoder?.name == 'unifi-console'", "wazuh-unifi-console"),
+    ("ctx.decoder?.name == 'fail2ban'", "wazuh-fail2ban"),
     # Keep last: everything the pipelines above didn't handle
     ("ctx.event?.module == null && ctx.message == null", "wazuh-syslog"),
 ]

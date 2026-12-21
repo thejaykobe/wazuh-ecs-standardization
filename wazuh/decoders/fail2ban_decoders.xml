@@ -1,0 +1,24 @@
+<!--
+  fail2ban's own log (/var/log/fail2ban.log):
+    2026-01-02 03:04:05,678 fail2ban.filter         [1234]: INFO    [sshd] Found 203.0.113.5 - 2026-01-02 03:04:05
+    2026-01-02 03:04:06,123 fail2ban.actions        [1234]: NOTICE  [sshd] Ban 203.0.113.5
+  Wazuh reads the date, then takes "fail2ban.filter" for a host name, so the decoder sees only
+  "        [1234]: INFO    [sshd] Found ...".
+  Install: /var/ossec/etc/decoders/fail2ban_decoders.xml
+-->
+<decoder name="fail2ban">
+  <prematch type="pcre2">^\s+\[\d+\]: (?:DEBUG|INFO|NOTICE|WARNING|ERROR|CRITICAL)\s</prematch>
+</decoder>
+
+<!-- Same name, so Wazuh applies both -->
+<decoder name="fail2ban-fields">
+  <parent>fail2ban</parent>
+  <regex type="pcre2">^\s+\[\d+\]: (\w+)\s+(?:\[([^\]]+)\] )?(.*)</regex>
+  <order>fail2ban.level,fail2ban.jail,fail2ban.message</order>
+</decoder>
+
+<decoder name="fail2ban-fields">
+  <parent>fail2ban</parent>
+  <regex type="pcre2">\] (Found|Ban|Unban|Restore Ban|Ignore|Increase Ban|Reban) ([0-9a-fA-F.:]+)</regex>
+  <order>fail2ban.action,srcip</order>
+</decoder>

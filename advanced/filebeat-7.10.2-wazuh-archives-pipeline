@@ -389,6 +389,13 @@
     },
     {
       "pipeline": {
+        "if": "ctx.decoder?.name == 'fail2ban'",
+        "name": "wazuh-fail2ban",
+        "ignore_failure": true
+      }
+    },
+    {
+      "pipeline": {
         "if": "ctx.event?.module == null && ctx.message == null",
         "name": "wazuh-syslog",
         "ignore_failure": true

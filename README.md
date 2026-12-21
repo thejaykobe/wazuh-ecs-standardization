@@ -92,6 +92,7 @@ You will basically follow the steps from above, and you'll also need to add the 
 - PUT _ingest/pipeline/wazuh-auth
 - PUT _ingest/pipeline/wazuh-dhcp
 - PUT _ingest/pipeline/wazuh-bind
+- PUT _ingest/pipeline/wazuh-fail2ban
 - PUT _ingest/pipeline/wazuh-syslog
 
 Add these before the main pipelines, which route to them.
@@ -103,7 +104,7 @@ Tested on Wazuh 4.14.11 all-in-one (Wazuh indexer = OpenSearch). The pipelines o
 Repo layout:
 
 - `advanced/filebeat-7.10.2-wazuh-{alerts,archives}-pipeline`: main pipelines, generated from Wazuh's stock 4.14 pipelines (`upstream/wazuh-4.14/`) by `tools/build_pipelines.py`. They route each source to its ECS sub-pipeline. Filebeat's metadata removes (event, host, tags ...) now run *before* the sub-pipelines, so the ECS `event.*`, `host.*` and `tags` those write survive.
-- `advanced/wazuh-*`: per-source ECS sub-pipelines (auditd, windows, wazuh, snoopy, unifi, unifi-firewall, unifi-device, docker, ollama, macos, auth, dhcp, bind, unifi-console, and syslog for everything the others don't handle)
+- `advanced/wazuh-*`: per-source ECS sub-pipelines (auditd, windows, wazuh, snoopy, unifi, unifi-firewall, unifi-device, docker, ollama, macos, auth, dhcp, bind, unifi-console, fail2ban, and syslog for everything the others don't handle)
 - `ecs-template.json`: legacy index template (order 1) that layers ECS types (ip, long, date ...) for every ECS field the pipelines write on top of Wazuh's stock template. Generated, don't edit by hand.
 - `wazuh/decoders/`, `wazuh/rules/`: Wazuh manager decoders and rules (copy to `/var/ossec/etc/decoders/` and `/var/ossec/etc/rules/`)
 - `linux/install.sh`: sets up auditd, snoopy and Docker logging on Linux hosts
@@ -131,13 +132,14 @@ Rule IDs used:
 | `bind_rules.xml` | 110290-110299 |
 | `baseline_rules.xml` | 110302-110349 |
 | `app_rules.xml` | 110350-110379 |
+| `fail2ban_rules.xml` | 110380-110399 |
 | `zz_fallback_rules.xml` | 110300-110301 |
 
 Deploy to the indexer (Dev Tools or curl), in this order:
 
 ```
 PUT _template/wazuh-ecs                                  <- ecs-template.json
-PUT _ingest/pipeline/wazuh-auditd | wazuh-windows | wazuh-wazuh | wazuh-snoopy | wazuh-unifi | wazuh-unifi-firewall | wazuh-unifi-device | wazuh-docker | wazuh-ollama | wazuh-macos | wazuh-auth | wazuh-dhcp | wazuh-bind | wazuh-unifi-console | wazuh-syslog
+PUT _ingest/pipeline/wazuh-auditd | wazuh-windows | wazuh-wazuh | wazuh-snoopy | wazuh-unifi | wazuh-unifi-firewall | wazuh-unifi-device | wazuh-docker | wazuh-ollama | wazuh-macos | wazuh-auth | wazuh-dhcp | wazuh-bind | wazuh-unifi-console | wazuh-fail2ban | wazuh-syslog
 PUT _ingest/pipeline/filebeat-7.10.2-wazuh-alerts-pipeline
 PUT _ingest/pipeline/filebeat-7.10.2-wazuh-archives-pipeline
 ```
@@ -198,7 +200,7 @@ Use `bash`, not `sh`: on Debian and Ubuntu `sh` stops with `Illegal option -o pi
 
 - **auditd**: about 45 rules using Neo23x0 key names: commands run in login sessions, and changes to accounts, sudo, SSH, cron, systemd, kernel modules, DNS configs and auditing itself. The full Neo23x0 socket rules are left out because they were over 80% of the volume. A host that already has audit rules keeps them unless you pass `--replace-rules`.
 - **snoopy**: tested on a single process before it's added to `/etc/ld.so.preload`, and rolled back if a basic command fails
-- **Wazuh**: reads the audit log and the journal (SSH logins, sudo, snoopy); the agent or manager restarts only if that changed
+- **Wazuh**: reads the audit log, the journal (SSH logins, sudo, snoopy) and, if fail2ban is installed, its log; the agent or manager restarts only if that changed
 - **journal**: turns off `systemd-journald-audit.socket` where it is on, because it sends Wazuh a second, unparsed copy of every audit event
 - Replaced files are saved in `/var/backups/wazuh-linux-<time>`. `--uninstall` does not put replaced audit rules back; copy them from there.
 
@@ -273,6 +275,20 @@ Alerts start at `log_alert_level` (3 by default). Keep the `zz_` file name: Wazu
 | smartd | `message` | disk errors (10) |
 | Pi-hole, dnsmasq | `message` | could not start (7) |
 | auditd | `message` | audit events lost (5) |
+
+### fail2ban ###
+
+fail2ban writes to its own file, not the journal. `linux/install.sh` adds that file to Wazuh when fail2ban is installed (rerun it on hosts set up before). On the manager, install `wazuh/decoders/fail2ban_decoders.xml` and `wazuh/rules/fail2ban_rules.xml`.
+
+| Event | Level | ECS |
+|---|---|---|
+| failure counted (`Found`) | 2, no alert: the SSH or web failure is its own alert | `source.ip`, `rule.name` (jail), `event.outcome: failure` |
+| ban | 5 | `source.ip`, `rule.name`, `event.type: denied` |
+| 10 bans in 10 minutes | 10 | |
+| unban | 2 | `event.type: allowed, end` |
+| fail2ban error, or fail2ban stopped | 5 | `log.level`, `log.logger` |
+
+fail2ban logs in the server's local time without a zone, so `@timestamp` is when Wazuh read the line.
 
 ### UniFi detections ###
 
