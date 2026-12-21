@@ -1,0 +1,12 @@
+<!--
+  NeuVector controller syslog (Settings > Notifications > SIEM, "in JSON" on).
+  The controller sends RFC 5424 without framing, one message per line:
+    <PRI>1 <time> <controller pod> <program> <pid> neuvector - {"notification": "<kind>", ...}
+  Wazuh's pre-decoder doesn't parse the RFC 5424 header, so this matches it and
+  hands the JSON to Wazuh's JSON decoder: every NeuVector field lands in data.*.
+  <kind> is activity, event, violation, threat, incident or audit.
+-->
+<decoder name="neuvector">
+  <prematch type="pcre2">^1 \S+ \S+ \S+ \S+ neuvector - (?=\{"notification")</prematch>
+  <plugin_decoder offset="after_prematch">JSON_Decoder</plugin_decoder>
+</decoder>

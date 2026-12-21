@@ -93,6 +93,7 @@ You will basically follow the steps from above, and you'll also need to add the 
 - PUT _ingest/pipeline/wazuh-dhcp
 - PUT _ingest/pipeline/wazuh-bind
 - PUT _ingest/pipeline/wazuh-fail2ban
+- PUT _ingest/pipeline/wazuh-neuvector
 - PUT _ingest/pipeline/wazuh-syslog
 
 Add these before the main pipelines, which route to them.
@@ -104,7 +105,7 @@ Tested on Wazuh 4.14.11 all-in-one (Wazuh indexer = OpenSearch). The pipelines o
 Repo layout:
 
 - `advanced/filebeat-7.10.2-wazuh-{alerts,archives}-pipeline`: main pipelines, generated from Wazuh's stock 4.14 pipelines (`upstream/wazuh-4.14/`) by `tools/build_pipelines.py`. They route each source to its ECS sub-pipeline. Filebeat's metadata removes (event, host, tags ...) now run *before* the sub-pipelines, so the ECS `event.*`, `host.*` and `tags` those write survive.
-- `advanced/wazuh-*`: per-source ECS sub-pipelines (auditd, windows, wazuh, snoopy, unifi, unifi-firewall, unifi-device, docker, ollama, macos, auth, dhcp, bind, unifi-console, fail2ban, and syslog for everything the others don't handle)
+- `advanced/wazuh-*`: per-source ECS sub-pipelines (auditd, windows, wazuh, snoopy, unifi, unifi-firewall, unifi-device, docker, ollama, macos, auth, dhcp, bind, unifi-console, fail2ban, neuvector, and syslog for everything the others don't handle)
 - `ecs-template.json`: legacy index template (order 1) that layers ECS types (ip, long, date ...) for every ECS field the pipelines write on top of Wazuh's stock template. Generated, don't edit by hand.
 - `wazuh/decoders/`, `wazuh/rules/`: Wazuh manager decoders and rules (copy to `/var/ossec/etc/decoders/` and `/var/ossec/etc/rules/`)
 - `linux/install.sh`: sets up auditd, snoopy and Docker logging on Linux hosts
@@ -133,13 +134,14 @@ Rule IDs used:
 | `baseline_rules.xml` | 110302-110349 |
 | `app_rules.xml` | 110350-110379 |
 | `fail2ban_rules.xml` | 110380-110399 |
+| `neuvector_rules.xml` | 110400-110419 |
 | `zz_fallback_rules.xml` | 110300-110301 |
 
 Deploy to the indexer (Dev Tools or curl), in this order:
 
 ```
 PUT _template/wazuh-ecs                                  <- ecs-template.json
-PUT _ingest/pipeline/wazuh-auditd | wazuh-windows | wazuh-wazuh | wazuh-snoopy | wazuh-unifi | wazuh-unifi-firewall | wazuh-unifi-device | wazuh-docker | wazuh-ollama | wazuh-macos | wazuh-auth | wazuh-dhcp | wazuh-bind | wazuh-unifi-console | wazuh-fail2ban | wazuh-syslog
+PUT _ingest/pipeline/wazuh-auditd | wazuh-windows | wazuh-wazuh | wazuh-snoopy | wazuh-unifi | wazuh-unifi-firewall | wazuh-unifi-device | wazuh-docker | wazuh-ollama | wazuh-macos | wazuh-auth | wazuh-dhcp | wazuh-bind | wazuh-unifi-console | wazuh-fail2ban | wazuh-neuvector | wazuh-syslog
 PUT _ingest/pipeline/filebeat-7.10.2-wazuh-alerts-pipeline
 PUT _ingest/pipeline/filebeat-7.10.2-wazuh-archives-pipeline
 ```
@@ -289,6 +291,47 @@ fail2ban writes to its own file, not the journal. `linux/install.sh` adds that f
 | fail2ban error, or fail2ban stopped | 5 | `log.level`, `log.logger` |
 
 fail2ban logs in the server's local time without a zone, so `@timestamp` is when Wazuh read the line.
+
+### NeuVector ###
+
+NeuVector's controller sends its events to Wazuh as syslog in JSON.
+
+1. Wazuh manager: add a TCP syslog listener that allows your cluster nodes (pod traffic leaves through the node's address):
+
+```
+<remote>
+  <connection>syslog</connection>
+  <port>514</port>
+  <protocol>tcp</protocol>
+  <allowed-ips>10.0.0.0/24</allowed-ips>   <!-- your Kubernetes nodes -->
+</remote>
+```
+
+2. Copy `wazuh/decoders/neuvector_decoders.xml` and `wazuh/rules/neuvector_rules.xml` and restart the manager.
+3. NeuVector: Settings > Configuration > SIEM. Set the syslog server to the manager, port 514, TCP, and turn on "in JSON". Choose the categories to send (events, violations, threats, incidents, audit/CVE reports) and the lowest level.
+
+NeuVector sends RFC 5424 with the JSON after the header. Wazuh doesn't parse that header, so `neuvector_decoders.xml` matches it and Wazuh's JSON decoder reads the rest.
+
+| Event | Level |
+|---|---|
+| NeuVector Info, Notice or Debug | 2, no alert |
+| NeuVector Warning (includes network policy violations) | 7 |
+| NeuVector Error | 10 |
+| NeuVector Critical, Alert or Emergency | 12 |
+| failed console login / login blocked | 5 / 8 |
+| 6 failed logins from one address in 5 minutes | 10 |
+| privilege escalation | 12 |
+| suspicious process or tunnel | 10 |
+| scan report with critical / high CVEs | 10 / 7 |
+
+ECS mapping (`advanced/wazuh-neuvector`):
+
+- All events: `event.module: neuvector`, `event.dataset: neuvector.<kind>` (activity, event, violation, threat, incident, audit), `event.action` (the event name), `rule.name`, `log.level`, `event.severity` (syslog number), `orchestrator.cluster.name`, `orchestrator.namespace`, `host.name` (node), `container.*` and `service.name` (workload), `observer.product: NeuVector`
+- Violations and threats: `source.*`, `destination.*`, `network.transport`, `network.protocol` (the application). `event.type` is `denied` when NeuVector blocked it
+- Incidents: `process.*` (name, path, command line, user, parent), `file.*`
+- Scan reports: `vulnerability.id` (the CVEs), `vulnerability.score`, `package.*`, `container.image.*`, `event.kind: state`
+- Logins and API calls: `user.name`, `user.roles`, `source.ip`, `http.request.method`, `url.original`
+- Everything NeuVector sent is also kept under `neuvector.*`, except the captured packet
 
 ### UniFi detections ###
 
