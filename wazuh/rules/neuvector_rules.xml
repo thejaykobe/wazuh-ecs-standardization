@@ -1,0 +1,172 @@
+<!--
+  NeuVector container security (syslog JSON from the controller). IDs 110400-110429.
+  Needs neuvector_decoders.xml and a syslog <remote> the controller can reach (TCP recommended).
+
+  The level follows NeuVector's own: Info/Notice/Debug 2 (archives only), Warning 7,
+  Error 10, Critical/Alert/Emergency 12. Children of those set their own level for events
+  where NeuVector's level alone says too little (logins, privilege escalation, CVE reports).
+-->
+<group name="neuvector,container_security,">
+  <rule id="110400" level="0">
+    <decoded_as>neuvector</decoded_as>
+    <description>NeuVector: event</description>
+  </rule>
+
+  <rule id="110401" level="2">
+    <if_sid>110400</if_sid>
+    <description>NeuVector $(notification) on $(cluster_name): $(name)</description>
+  </rule>
+
+  <rule id="110402" level="7">
+    <if_sid>110400</if_sid>
+    <field name="level">^Warning$</field>
+    <description>NeuVector $(notification) on $(cluster_name): $(name)</description>
+  </rule>
+
+  <rule id="110403" level="10">
+    <if_sid>110400</if_sid>
+    <field name="level">^Error$</field>
+    <description>NeuVector $(notification) on $(cluster_name): $(name)</description>
+  </rule>
+
+  <rule id="110404" level="12">
+    <if_sid>110400</if_sid>
+    <field name="level">^Critical$|^Alert$|^Emergency$</field>
+    <description>NeuVector $(notification) on $(cluster_name): $(name)</description>
+  </rule>
+
+  <!-- Console / API logins -->
+  <rule id="110405" level="5">
+    <if_sid>110401,110402,110403,110404</if_sid>
+    <field name="name">^User.Login.Failed$</field>
+    <description>NeuVector: failed login for $(dstuser) from $(user_addr)</description>
+    <mitre><id>T1110</id></mitre>
+    <group>authentication_failed,</group>
+  </rule>
+
+  <rule id="110406" level="10" frequency="6" timeframe="300" ignore="600">
+    <if_matched_sid>110405</if_matched_sid>
+    <same_field>user_addr</same_field>
+    <description>NeuVector: repeated failed logins from $(user_addr)</description>
+    <mitre><id>T1110</id></mitre>
+    <group>authentication_failures,</group>
+  </rule>
+
+  <rule id="110407" level="8">
+    <if_sid>110401,110402,110403,110404</if_sid>
+    <field name="name">^User.Login.Blocked$</field>
+    <description>NeuVector: login blocked for $(dstuser) after failed attempts</description>
+    <mitre><id>T1110</id></mitre>
+    <group>authentication_failures,</group>
+  </rule>
+
+  <!-- Runtime detections -->
+  <rule id="110408" level="12">
+    <if_sid>110401,110402,110403,110404</if_sid>
+    <field name="name">^Container.Privilege.Escalation$</field>
+    <description>NeuVector: privilege escalation by $(proc_name) in container $(workload_name)</description>
+    <mitre><id>T1068</id></mitre>
+  </rule>
+
+  <rule id="110409" level="12">
+    <if_sid>110401,110402,110403,110404</if_sid>
+    <field name="name">^Host.Privilege.Escalation$</field>
+    <description>NeuVector: privilege escalation by $(proc_name) on host $(host_name)</description>
+    <mitre><id>T1068</id></mitre>
+  </rule>
+
+  <rule id="110410" level="10">
+    <if_sid>110401,110402,110403,110404</if_sid>
+    <field name="name" type="pcre2">^Container\.(Suspicious\.Process|Tunnel\.Detected)$</field>
+    <description>NeuVector: $(name) $(proc_name) in container $(workload_name)</description>
+    <mitre><id>T1059</id></mitre>
+  </rule>
+
+  <rule id="110411" level="10">
+    <if_sid>110401,110402,110403,110404</if_sid>
+    <field name="name" type="pcre2">^Host\.(Suspicious\.Process|Tunnel\.Detected)$</field>
+    <description>NeuVector: $(name) $(proc_name) on host $(host_name)</description>
+    <mitre><id>T1059</id></mitre>
+  </rule>
+
+  <rule id="110412" level="7">
+    <if_sid>110402</if_sid>
+    <field name="notification">^violation$</field>
+    <description>NeuVector: $(client_name) to $(server_name) port $(server_port) violates network policy</description>
+  </rule>
+
+  <!-- Vulnerability scan reports: criticals first, then highs -->
+  <rule id="110413" level="10">
+    <if_sid>110401,110402,110403,110404</if_sid>
+    <field name="name">^Container.Scan.Report$</field>
+    <field name="critical_vul_cnt" type="pcre2">^[1-9]</field>
+    <description>NeuVector: container $(workload_name) has $(critical_vul_cnt) critical vulnerabilities</description>
+    <group>vulnerability-detector,</group>
+  </rule>
+
+  <rule id="110414" level="10">
+    <if_sid>110401,110402,110403,110404</if_sid>
+    <field name="name">^Host.Scan.Report$</field>
+    <field name="critical_vul_cnt" type="pcre2">^[1-9]</field>
+    <description>NeuVector: host $(host_name) has $(critical_vul_cnt) critical vulnerabilities</description>
+    <group>vulnerability-detector,</group>
+  </rule>
+
+  <rule id="110415" level="7">
+    <if_sid>110401,110402,110403,110404</if_sid>
+    <field name="name">^Container.Scan.Report$</field>
+    <field name="high_vul_cnt" type="pcre2">^[1-9]</field>
+    <description>NeuVector: container $(workload_name) has $(high_vul_cnt) high vulnerabilities</description>
+    <group>vulnerability-detector,</group>
+  </rule>
+
+  <rule id="110416" level="7">
+    <if_sid>110401,110402,110403,110404</if_sid>
+    <field name="name">^Host.Scan.Report$</field>
+    <field name="high_vul_cnt" type="pcre2">^[1-9]</field>
+    <description>NeuVector: host $(host_name) has $(high_vul_cnt) high vulnerabilities</description>
+    <group>vulnerability-detector,</group>
+  </rule>
+
+  <rule id="110417" level="10">
+    <if_sid>110401,110402,110403,110404</if_sid>
+    <field name="name">^Registry.Scan.Report$</field>
+    <field name="critical_vul_cnt" type="pcre2">^[1-9]</field>
+    <description>NeuVector: image $(image) has $(critical_vul_cnt) critical vulnerabilities</description>
+    <group>vulnerability-detector,</group>
+  </rule>
+
+  <rule id="110418" level="7">
+    <if_sid>110401,110402,110403,110404</if_sid>
+    <field name="name">^Registry.Scan.Report$</field>
+    <field name="high_vul_cnt" type="pcre2">^[1-9]</field>
+    <description>NeuVector: image $(image) has $(high_vul_cnt) high vulnerabilities</description>
+    <group>vulnerability-detector,</group>
+  </rule>
+
+  <!-- A scan that failed is an operational problem, not a finding -->
+  <rule id="110419" level="4">
+    <if_sid>110403</if_sid>
+    <field name="name">Scan.Report$</field>
+    <description>NeuVector: $(name) failed: $(error)</description>
+  </rule>
+
+  <!-- Compliance (CIS benchmark and file checks): findings to fix, not attacks -->
+  <rule id="110420" level="5">
+    <if_sid>110401,110402,110403,110404</if_sid>
+    <field name="name" type="pcre2">^Compliance\.Container</field>
+    <description>NeuVector: compliance findings in container $(workload_name) ($(name))</description>
+  </rule>
+
+  <rule id="110421" level="5">
+    <if_sid>110401,110402,110403,110404</if_sid>
+    <field name="name" type="pcre2">^(Compliance\.Host|.*CIS\.Benchmark)</field>
+    <description>NeuVector: compliance findings on host $(host_name) ($(name))</description>
+  </rule>
+
+  <rule id="110422" level="5">
+    <if_sid>110401,110402,110403,110404</if_sid>
+    <field name="name" type="pcre2">^Compliance\.Image</field>
+    <description>NeuVector: compliance findings in image $(image) ($(name))</description>
+  </rule>
+</group>

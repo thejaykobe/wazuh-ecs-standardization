@@ -230,6 +230,10 @@
           "packets": {
             "type": "long"
           },
+          "protocol": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
           "transport": {
             "type": "keyword",
             "ignore_above": 1024
@@ -320,6 +324,15 @@
             "type": "keyword",
             "ignore_above": 1024
           },
+          "version": {
+            "type": "keyword",
+            "ignore_above": 1024
+          }
+        }
+      },
+      "package": {
+        "type": "object",
+        "properties": {
           "version": {
             "type": "keyword",
             "ignore_above": 1024
@@ -528,6 +541,10 @@
         "type": "object",
         "properties": {
           "name": {
+            "type": "keyword",
+            "ignore_above": 1024
+          },
+          "roles": {
             "type": "keyword",
             "ignore_above": 1024
           }

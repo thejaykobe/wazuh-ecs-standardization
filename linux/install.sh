@@ -252,6 +252,9 @@ CHANGED=0; cp -p $OSSEC "$TMP/ossec.conf"
 add() { printf '\n<ossec_config>\n  <localfile>\n    <log_format>%s</log_format>\n    <location>%s</location>\n  </localfile>\n</ossec_config>\n' "$1" "$2" >> $OSSEC; CHANGED=1; echo "wazuh: now reading $2"; }
 grep -q '<location>/var/log/audit/audit.log</location>' $OSSEC || add audit /var/log/audit/audit.log
 grep -q '<log_format>journald</log_format>' $OSSEC || add journald journald   # snoopy, SSH logins, sudo
+# fail2ban logs bans to its own file, not the journal
+F2B_LOG=$(fail2ban-client get logtarget 2>/dev/null | sed -n 's/^`- //p')
+case "$F2B_LOG" in /*) grep -qF "<location>$F2B_LOG</location>" $OSSEC || add syslog "$F2B_LOG" ;; esac
 [ -z "$DOCKER_LOGS" ] || grep -qF "<location>$DOCKER_LOGS</location>" $OSSEC || add json "$DOCKER_LOGS"
 # Wazuh looks for new files every 64s and starts at their end, so by default the first minute of
 # every new container's output is lost
