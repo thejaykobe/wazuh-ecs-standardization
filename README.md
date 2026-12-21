@@ -134,7 +134,7 @@ Rule IDs used:
 | `baseline_rules.xml` | 110302-110349 |
 | `app_rules.xml` | 110350-110379 |
 | `fail2ban_rules.xml` | 110380-110399 |
-| `neuvector_rules.xml` | 110400-110419 |
+| `neuvector_rules.xml` | 110400-110429 |
 | `zz_fallback_rules.xml` | 110300-110301 |
 
 Deploy to the indexer (Dev Tools or curl), in this order:
@@ -323,13 +323,15 @@ NeuVector sends RFC 5424 with the JSON after the header. Wazuh doesn't parse tha
 | privilege escalation | 12 |
 | suspicious process or tunnel | 10 |
 | scan report with critical / high CVEs | 10 / 7 |
+| scan that failed | 4 |
+| compliance findings (CIS, file checks) | 5 |
 
 ECS mapping (`advanced/wazuh-neuvector`):
 
 - All events: `event.module: neuvector`, `event.dataset: neuvector.<kind>` (activity, event, violation, threat, incident, audit), `event.action` (the event name), `rule.name`, `log.level`, `event.severity` (syslog number), `orchestrator.cluster.name`, `orchestrator.namespace`, `host.name` (node), `container.*` and `service.name` (workload), `observer.product: NeuVector`
 - Violations and threats: `source.*`, `destination.*`, `network.transport`, `network.protocol` (the application). `event.type` is `denied` when NeuVector blocked it
 - Incidents: `process.*` (name, path, command line, user, parent), `file.*`
-- Scan reports: `vulnerability.id` (the CVEs), `vulnerability.score`, `package.*`, `container.image.*`, `event.kind: state`
+- Scan reports: `vulnerability.id` (the CVEs), `vulnerability.score`, `package.*`, `container.image.*`, `event.kind: state`. A failed scan has `event.outcome: failure` and the error in `event.reason`
 - Logins and API calls: `user.name`, `user.roles`, `source.ip`, `http.request.method`, `url.original`
 - Everything NeuVector sent is also kept under `neuvector.*`, except the captured packet
 

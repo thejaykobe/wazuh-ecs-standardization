@@ -1,5 +1,5 @@
 <!--
-  NeuVector container security (syslog JSON from the controller). IDs 110400-110419.
+  NeuVector container security (syslog JSON from the controller). IDs 110400-110429.
   Needs neuvector_decoders.xml and a syslog <remote> the controller can reach (TCP recommended).
 
   The level follows NeuVector's own: Info/Notice/Debug 2 (archives only), Warning 7,
@@ -98,9 +98,9 @@
   <!-- Vulnerability scan reports: criticals first, then highs -->
   <rule id="110413" level="10">
     <if_sid>110401,110402,110403,110404</if_sid>
-    <field name="name" type="pcre2">^(Container|Registry)\.Scan\.Report$</field>
+    <field name="name">^Container.Scan.Report$</field>
     <field name="critical_vul_cnt" type="pcre2">^[1-9]</field>
-    <description>NeuVector: image $(image) has $(critical_vul_cnt) critical vulnerabilities</description>
+    <description>NeuVector: container $(workload_name) has $(critical_vul_cnt) critical vulnerabilities</description>
     <group>vulnerability-detector,</group>
   </rule>
 
@@ -114,9 +114,9 @@
 
   <rule id="110415" level="7">
     <if_sid>110401,110402,110403,110404</if_sid>
-    <field name="name" type="pcre2">^(Container|Registry)\.Scan\.Report$</field>
+    <field name="name">^Container.Scan.Report$</field>
     <field name="high_vul_cnt" type="pcre2">^[1-9]</field>
-    <description>NeuVector: image $(image) has $(high_vul_cnt) high vulnerabilities</description>
+    <description>NeuVector: container $(workload_name) has $(high_vul_cnt) high vulnerabilities</description>
     <group>vulnerability-detector,</group>
   </rule>
 
@@ -126,5 +126,47 @@
     <field name="high_vul_cnt" type="pcre2">^[1-9]</field>
     <description>NeuVector: host $(host_name) has $(high_vul_cnt) high vulnerabilities</description>
     <group>vulnerability-detector,</group>
+  </rule>
+
+  <rule id="110417" level="10">
+    <if_sid>110401,110402,110403,110404</if_sid>
+    <field name="name">^Registry.Scan.Report$</field>
+    <field name="critical_vul_cnt" type="pcre2">^[1-9]</field>
+    <description>NeuVector: image $(image) has $(critical_vul_cnt) critical vulnerabilities</description>
+    <group>vulnerability-detector,</group>
+  </rule>
+
+  <rule id="110418" level="7">
+    <if_sid>110401,110402,110403,110404</if_sid>
+    <field name="name">^Registry.Scan.Report$</field>
+    <field name="high_vul_cnt" type="pcre2">^[1-9]</field>
+    <description>NeuVector: image $(image) has $(high_vul_cnt) high vulnerabilities</description>
+    <group>vulnerability-detector,</group>
+  </rule>
+
+  <!-- A scan that failed is an operational problem, not a finding -->
+  <rule id="110419" level="4">
+    <if_sid>110403</if_sid>
+    <field name="name">Scan.Report$</field>
+    <description>NeuVector: $(name) failed: $(error)</description>
+  </rule>
+
+  <!-- Compliance (CIS benchmark and file checks): findings to fix, not attacks -->
+  <rule id="110420" level="5">
+    <if_sid>110401,110402,110403,110404</if_sid>
+    <field name="name" type="pcre2">^Compliance\.Container</field>
+    <description>NeuVector: compliance findings in container $(workload_name) ($(name))</description>
+  </rule>
+
+  <rule id="110421" level="5">
+    <if_sid>110401,110402,110403,110404</if_sid>
+    <field name="name" type="pcre2">^(Compliance\.Host|.*CIS\.Benchmark)</field>
+    <description>NeuVector: compliance findings on host $(host_name) ($(name))</description>
+  </rule>
+
+  <rule id="110422" level="5">
+    <if_sid>110401,110402,110403,110404</if_sid>
+    <field name="name" type="pcre2">^Compliance\.Image</field>
+    <description>NeuVector: compliance findings in image $(image) ($(name))</description>
   </rule>
 </group>
